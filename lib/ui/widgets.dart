@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/filetypes.dart';
 import '../core/models.dart';
@@ -59,7 +58,7 @@ class FileBadge extends StatelessWidget {
     return SizedBox(
       width: size,
       height: size,
-      child: SvgPicture.asset('assets/icons/$name.svg', width: size * 0.9, height: size * 0.9),
+      child: Image.asset('assets/icons/$name.png', width: size * 0.9, height: size * 0.9, filterQuality: FilterQuality.medium),
     );
   }
 }
