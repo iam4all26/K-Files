@@ -1,0 +1,334 @@
+import 'package:flutter/material.dart';
+
+import '../../core/api.dart';
+import '../../core/db_api.dart';
+import '../../ui/dialogs.dart';
+import '../../ui/theme.dart';
+import 'db_widgets.dart';
+import 'row_editor_screen.dart';
+import 'sql_editor_screen.dart';
+
+class TableScreen extends StatelessWidget {
+  final String db;
+  final String table;
+  final int initialTab;
+  const TableScreen({super.key, required this.db, required this.table, this.initialTab = 0});
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 3,
+      initialIndex: initialTab,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(table, overflow: TextOverflow.ellipsis),
+          bottom: const TabBar(
+            indicatorColor: kYellow,
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            tabs: [Tab(text: 'Browse'), Tab(text: 'Structure'), Tab(text: 'SQL')],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            BrowseTab(db: db, table: table),
+            StructureTab(db: db, table: table),
+            SqlEditorPane(initialDb: db, initialSql: 'SELECT * FROM `$table` LIMIT 50;'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class BrowseTab extends StatefulWidget {
+  final String db;
+  final String table;
+  const BrowseTab({super.key, required this.db, required this.table});
+
+  @override
+  State<BrowseTab> createState() => _BrowseTabState();
+}
+
+class _BrowseTabState extends State<BrowseTab> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  Map<String, dynamic>? _data;
+  bool _loading = true;
+  String? _error;
+  int _page = 1;
+  int _per = 25;
+  String _sort = '';
+  bool _asc = true;
+  final TextEditingController _search = TextEditingController();
+  final Set<int> _sel = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final d = await DbApi.browse(widget.db, widget.table, page: _page, per: _per, sort: _sort, dir: _asc ? 'ASC' : 'DESC', search: _search.text.trim());
+      if (!mounted) return;
+      setState(() {
+        _data = d;
+        _sel.clear();
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) setState(() { _loading = false; _error = e is ApiException ? e.message : '$e'; });
+    }
+  }
+
+  List<Map<String, dynamic>> get _cols => ((_data?['columns'] as List?) ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  List<List<dynamic>> get _rows => ((_data?['rows'] as List?) ?? const []).map((r) => List<dynamic>.from(r as List)).toList();
+  List<String> get _keyCols => (((_data?['key'] as Map?)?['cols']) as List? ?? const []).map((e) => '$e').toList();
+  int get _total => DbApi.n(_data?['total']).toInt();
+  int get _pages => _total == 0 ? 1 : ((_total + _per - 1) ~/ _per);
+
+  Map<String, dynamic> _keyFor(int rowIndex) {
+    final names = _cols.map((c) => '${c['name']}').toList();
+    final row = _rows[rowIndex];
+    return {for (final k in _keyCols) k: row[names.indexOf(k)]};
+  }
+
+  Future<void> _openEditor({int? rowIndex}) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(
+        builder: (_) => RowEditorScreen(db: widget.db, table: widget.table, columns: _cols, key0: rowIndex == null ? null : _keyFor(rowIndex)),
+      ),
+    );
+    if (changed == true) await _load();
+  }
+
+  Future<void> _delete() async {
+    final keys = _sel.map(_keyFor).toList();
+    final ok = await confirmDialog(context, 'Delete rows', 'Delete ${keys.length} selected row(s)? This cannot be undone.', action: 'Delete', danger: true);
+    if (!ok) return;
+    try {
+      final n = await DbApi.rowsDelete(widget.db, widget.table, keys);
+      if (mounted) toast(context, 'Deleted $n row(s)');
+      await _load();
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    if (_loading && _data == null) return const Center(child: CircularProgressIndicator());
+    if (_error != null) return ErrorPanel(message: _error!, onRetry: _load);
+    final cols = _cols;
+    final names = cols.map((c) => '${c['name']}').toList();
+    final sortIdx = _sort.isEmpty ? null : names.indexOf(_sort);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+          child: Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _search,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) {
+                  _page = 1;
+                  _load();
+                },
+                decoration: const InputDecoration(hintText: 'Search in table...', prefixIcon: Icon(Icons.search)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            DropdownButton<int>(
+              value: _per,
+              underline: const SizedBox.shrink(),
+              items: const [25, 50, 100, 250].map((n) => DropdownMenuItem(value: n, child: Text('$n rows'))).toList(),
+              onChanged: (v) {
+                _per = v ?? 25;
+                _page = 1;
+                _load();
+              },
+            ),
+          ]),
+        ),
+        Expanded(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _rows.isEmpty
+                  ? const Center(child: Text('No rows'))
+                  : DataGrid(
+                      columns: names,
+                      rows: _rows,
+                      keyColumns: _keyCols.toSet(),
+                      sortIndex: sortIdx != null && sortIdx >= 0 ? sortIdx : null,
+                      sortAsc: _asc,
+                      onSort: (i) {
+                        if (_sort == names[i]) {
+                          _asc = !_asc;
+                        } else {
+                          _sort = names[i];
+                          _asc = true;
+                        }
+                        _load();
+                      },
+                      selected: _sel,
+                      onTapRow: (r) => setState(() {
+                        if (!_sel.remove(r)) _sel.add(r);
+                      }),
+                    ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(onPressed: _page > 1 ? () { _page--; _load(); } : null, icon: const Icon(Icons.chevron_left)),
+              Text('Page $_page of $_pages  -  ${_data?['approx'] == true ? '~' : ''}$_total rows', style: const TextStyle(fontSize: 13)),
+              IconButton(onPressed: _page < _pages ? () { _page++; _load(); } : null, icon: const Icon(Icons.chevron_right)),
+            ],
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Row(children: [
+              Expanded(child: OutlinedButton.icon(onPressed: () => _openEditor(), icon: const Icon(Icons.add), label: const Text('Insert'))),
+              const SizedBox(width: 8),
+              Expanded(child: OutlinedButton.icon(onPressed: _sel.length == 1 ? () => _openEditor(rowIndex: _sel.first) : null, icon: const Icon(Icons.edit_outlined), label: const Text('Edit'))),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _sel.isNotEmpty ? _delete : null,
+                  style: OutlinedButton.styleFrom(foregroundColor: Colors.red.shade400),
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Delete'),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class StructureTab extends StatefulWidget {
+  final String db;
+  final String table;
+  const StructureTab({super.key, required this.db, required this.table});
+
+  @override
+  State<StructureTab> createState() => _StructureTabState();
+}
+
+class _StructureTabState extends State<StructureTab> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  Map<String, dynamic>? _s;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final s = await DbApi.structure(widget.db, widget.table);
+      if (mounted) setState(() => _s = s);
+    } catch (e) {
+      if (mounted) setState(() => _error = e is ApiException ? e.message : '$e');
+    }
+  }
+
+  Widget _chip(BuildContext context, String t, {Color? color}) => Container(
+        margin: const EdgeInsets.only(right: 6, top: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(color: (color ?? context.accent).withOpacity(0.15), borderRadius: BorderRadius.circular(8)),
+        child: Text(t, style: TextStyle(fontSize: 11, color: color ?? context.accent, fontWeight: FontWeight.w600)),
+      );
+
+  Widget _title(String t) => Padding(padding: const EdgeInsets.fromLTRB(4, 16, 4, 6), child: Text(t, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)));
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    if (_error != null) return ErrorPanel(message: _error!, onRetry: _load);
+    final s = _s;
+    if (s == null) return const Center(child: CircularProgressIndicator());
+    List<Map<String, dynamic>> l(dynamic v) => (v as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final cols = l(s['columns']);
+    final idx = l(s['indexes']);
+    final fks = l(s['fks']);
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        _title('Columns (${cols.length})'),
+        for (final c in cols)
+          Card(
+            elevation: 0,
+            color: context.cardBg,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    if ('${c['Key']}' == 'PRI') const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.vpn_key, size: 16, color: kYellow)),
+                    Expanded(child: Text('${c['Field']}', style: const TextStyle(fontWeight: FontWeight.w600))),
+                    Text('${c['Type']}', style: TextStyle(color: context.muted, fontFamily: 'JetBrainsMono', fontSize: 12)),
+                  ]),
+                  Wrap(children: [
+                    _chip(context, '${c['Null']}' == 'YES' ? 'NULL' : 'NOT NULL'),
+                    if ('${c['Key']}'.isNotEmpty) _chip(context, '${c['Key']}'),
+                    if (c['Default'] != null) _chip(context, 'default: ${c['Default']}'),
+                    if ('${c['Extra'] ?? ''}'.isNotEmpty) _chip(context, '${c['Extra']}'),
+                    if (c['Collation'] != null) _chip(context, '${c['Collation']}'),
+                  ]),
+                  if ('${c['Comment'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('${c['Comment']}', style: TextStyle(color: context.muted, fontSize: 12))),
+                ],
+              ),
+            ),
+          ),
+        _title('Indexes (${idx.length})'),
+        if (idx.isEmpty) Padding(padding: const EdgeInsets.all(4), child: Text('No indexes', style: TextStyle(color: context.muted))),
+        for (final i in idx)
+          ListTile(
+            dense: true,
+            leading: Icon(Icons.key, color: context.accent, size: 20),
+            title: Text('${i['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text('${(i['cols'] as List?)?.join(', ') ?? ''}  -  ${i['unique'] == true ? 'unique' : 'not unique'}  -  ${i['type']}'),
+          ),
+        if (fks.isNotEmpty) _title('Relations (${fks.length})'),
+        for (final f in fks)
+          ListTile(
+            dense: true,
+            leading: Icon(Icons.link, color: context.accent, size: 20),
+            title: Text('${f['col']}  ->  ${f['rtbl']}.${f['rcol']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text('${f['name']}  -  on update ${f['upd']}, on delete ${f['del']}'),
+          ),
+        _title('Create statement'),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: const Color(0xFF14121F), borderRadius: BorderRadius.circular(12)),
+          child: SelectableText('${s['create'] ?? ''}', style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12, color: Color(0xFFE6E1F5), height: 1.4)),
+        ),
+        const SizedBox(height: 20),
+      ],
+    );
+  }
+}

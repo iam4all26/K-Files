@@ -4,6 +4,7 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'db/database_manager_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenFiles;
@@ -129,7 +130,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 16),
                 const Text('Other tools', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
                 const SizedBox(height: 8),
-                const ComingSoonCard(icon: Icons.storage_outlined, title: 'Databases', subtitle: 'M-DB'),
+                LiveToolCard(
+                  icon: Icons.storage_outlined,
+                  title: 'Databases',
+                  subtitle: 'MySQL databases, tables and SQL',
+                  onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const DatabaseManagerScreen())),
+                ),
                 const ComingSoonCard(icon: Icons.event_repeat_outlined, title: 'Cron Jobs', subtitle: 'M-Cron'),
                 const ComingSoonCard(icon: Icons.language, title: 'Domains', subtitle: 'M-Domains'),
               ],

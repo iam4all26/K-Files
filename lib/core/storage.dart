@@ -33,6 +33,18 @@ class Prefs {
   static Future<bool> gridView() async => (await SharedPreferences.getInstance()).getBool('grid') ?? false;
   static Future<void> saveGridView(bool v) async => (await SharedPreferences.getInstance()).setBool('grid', v);
 
+  static Future<List<String>> sqlHistory() async => (await SharedPreferences.getInstance()).getStringList('sql_history') ?? <String>[];
+  static Future<void> addSqlHistory(String q) async {
+    final p = await SharedPreferences.getInstance();
+    final l = p.getStringList('sql_history') ?? <String>[];
+    l.remove(q);
+    l.insert(0, q);
+    if (l.length > 30) l.removeRange(30, l.length);
+    await p.setStringList('sql_history', l);
+  }
+
+  static Future<void> clearSqlHistory() async => (await SharedPreferences.getInstance()).remove('sql_history');
+
   static Future<void> saveLogin(String server, String user) async {
     final p = await SharedPreferences.getInstance();
     await p.setString('server', server);

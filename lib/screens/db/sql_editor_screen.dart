@@ -1,0 +1,268 @@
+import 'package:flutter/material.dart';
+
+import '../../core/api.dart';
+import '../../core/db_api.dart';
+import '../../core/storage.dart';
+import '../../editor/highlighter.dart';
+import '../../ui/dialogs.dart';
+import '../../ui/theme.dart';
+import 'db_widgets.dart';
+
+class SqlEditorScreen extends StatelessWidget {
+  final String db;
+  const SqlEditorScreen({super.key, this.db = ''});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('SQL Editor')),
+      body: SqlEditorPane(initialDb: db),
+    );
+  }
+}
+
+class SqlEditorPane extends StatefulWidget {
+  final String initialDb;
+  final String initialSql;
+  const SqlEditorPane({super.key, this.initialDb = '', this.initialSql = ''});
+
+  @override
+  State<SqlEditorPane> createState() => _SqlEditorPaneState();
+}
+
+class _SqlEditorPaneState extends State<SqlEditorPane> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  final CodeController _ctl = CodeController();
+  final FocusNode _focus = FocusNode();
+  String _db = '';
+  List<String> _dbNames = [];
+  List<Map<String, dynamic>> _results = [];
+  bool _running = false;
+  String? _error;
+  int _ms = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _db = widget.initialDb;
+    _ctl.lang = kLangs['sql']!;
+    _ctl.text = widget.initialSql;
+    _loadDbs();
+  }
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadDbs() async {
+    try {
+      final l = await DbApi.databases();
+      if (mounted) setState(() => _dbNames = l.map((d) => '${d['name']}').toList());
+    } catch (_) {}
+  }
+
+  Future<void> _run({bool selection = false}) async {
+    var sql = _ctl.text;
+    final sel = _ctl.selection;
+    if (selection && sel.isValid && !sel.isCollapsed) sql = sql.substring(sel.start, sel.end);
+    sql = sql.trim();
+    if (sql.isEmpty) return;
+    final danger = RegExp(r'^\s*(drop|truncate)\b', caseSensitive: false, multiLine: true).hasMatch(sql);
+    if (danger) {
+      final ok = await confirmDialog(context, 'Run this statement?', 'The SQL contains DROP or TRUNCATE. This cannot be undone.', action: 'Run', danger: true);
+      if (!ok) return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _running = true;
+      _error = null;
+    });
+    final t0 = DateTime.now();
+    try {
+      final r = await DbApi.runSql(_db, sql);
+      final list = (r['results'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      Prefs.addSqlHistory(sql);
+      if (mounted) {
+        setState(() {
+          _results = list;
+          _ms = DateTime.now().difference(t0).inMilliseconds;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e is ApiException ? e.message : '$e');
+    } finally {
+      if (mounted) setState(() => _running = false);
+    }
+  }
+
+  Future<void> _history() async {
+    final h = await Prefs.sqlHistory();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.7),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                title: const Text('History', style: TextStyle(fontWeight: FontWeight.w600)),
+                trailing: TextButton(
+                  onPressed: () async {
+                    await Prefs.clearSqlHistory();
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                  child: const Text('Clear'),
+                ),
+              ),
+              const Divider(height: 1),
+              if (h.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No queries yet')),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: h.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (_, i) => ListTile(
+                    dense: true,
+                    title: Text(h[i], maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12)),
+                    onTap: () {
+                      _ctl.text = h[i];
+                      Navigator.pop(ctx);
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _resultCard(Map<String, dynamic> r) {
+    final type = '${r['type']}';
+    final ms = '${r['ms'] ?? 0} ms';
+    if (type == 'error') {
+      return Card(
+        elevation: 0,
+        color: context.isDark ? const Color(0xFF3B1D1D) : const Color(0xFFFDECEA),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Error ${r['code'] ?? ''}', style: TextStyle(fontWeight: FontWeight.w600, color: context.isDark ? Colors.red.shade200 : Colors.red.shade800)),
+            const SizedBox(height: 4),
+            SelectableText('${r['error']}'),
+            const SizedBox(height: 6),
+            Text('${r['sql']}', maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11, color: context.muted)),
+          ]),
+        ),
+      );
+    }
+    if (type == 'ok') {
+      return Card(
+        elevation: 0,
+        color: context.cardBg,
+        child: ListTile(
+          leading: const Icon(Icons.check_circle, color: Color(0xFF2E7D32)),
+          title: Text('Query OK, ${r['affected']} row(s) affected'),
+          subtitle: Text('$ms\n${r['sql']}', maxLines: 3, overflow: TextOverflow.ellipsis),
+        ),
+      );
+    }
+    final cols = ((r['columns'] as List?) ?? const []).map((e) => '$e').toList();
+    final rows = ((r['rows'] as List?) ?? const []).map((e) => List<dynamic>.from(e as List)).toList();
+    final h = (rows.length * 40.0 + 46).clamp(120.0, 320.0).toDouble();
+    return Card(
+      elevation: 0,
+      color: context.cardBg,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+            child: Text('${r['count']} row(s)${r['truncated'] == true ? ' (limited to 1000)' : ''}  -  $ms', style: const TextStyle(fontWeight: FontWeight.w600)),
+          ),
+          SizedBox(height: h, child: DataGrid(columns: cols, rows: rows)),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          child: Row(children: [
+            Expanded(
+              child: PopupMenuButton<String>(
+                onSelected: (v) => setState(() => _db = v),
+                itemBuilder: (_) => [for (final n in _dbNames) PopupMenuItem(value: n, child: Text(n))],
+                child: InputDecorator(
+                  decoration: const InputDecoration(labelText: 'Database', suffixIcon: Icon(Icons.arrow_drop_down)),
+                  child: Text(_db.isEmpty ? 'None selected' : _db, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ),
+            IconButton(tooltip: 'History', icon: const Icon(Icons.history), onPressed: _history),
+          ]),
+        ),
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(color: const Color(0xFF14121F), borderRadius: BorderRadius.circular(12)),
+          padding: const EdgeInsets.all(10),
+          child: TextField(
+            controller: _ctl,
+            focusNode: _focus,
+            minLines: 5,
+            maxLines: 10,
+            keyboardType: TextInputType.multiline,
+            autocorrect: false,
+            enableSuggestions: false,
+            cursorColor: const Color(0xFFB9A2FF),
+            style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, height: 1.45, color: Color(0xFFE6E1F5)),
+            decoration: const InputDecoration(isCollapsed: true, border: InputBorder.none, hintText: 'SELECT * FROM table;', hintStyle: TextStyle(color: Color(0xFF7A83A8))),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: Row(children: [
+            Expanded(child: FilledButton.icon(onPressed: _running ? null : () => _run(), icon: _running ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.play_arrow), label: const Text('Run'))),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _running ? null : () => _run(selection: true),
+                icon: const Icon(Icons.play_arrow_outlined),
+                label: const Text('Run selection'),
+                style: OutlinedButton.styleFrom(foregroundColor: context.accent, side: BorderSide(color: context.accent), minimumSize: const Size.fromHeight(40)),
+              ),
+            ),
+          ]),
+        ),
+        Expanded(
+          child: _error != null
+              ? Padding(padding: const EdgeInsets.all(16), child: Text(_error!))
+              : _results.isEmpty
+                  ? Center(child: Text(_running ? 'Running...' : 'Results appear here', style: TextStyle(color: context.muted)))
+                  : ListView(
+                      padding: const EdgeInsets.all(12),
+                      children: [
+                        for (final r in _results) _resultCard(r),
+                        Padding(padding: const EdgeInsets.all(8), child: Text('Total time $_ms ms', style: TextStyle(color: context.muted, fontSize: 12))),
+                      ],
+                    ),
+        ),
+      ],
+    );
+  }
+}

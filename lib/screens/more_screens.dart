@@ -5,6 +5,7 @@ import '../core/storage.dart';
 import '../main.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'db/database_manager_screen.dart';
 import 'login_screen.dart';
 
 class ToolsScreen extends StatelessWidget {
@@ -16,13 +17,18 @@ class ToolsScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('Tools')),
       body: ListView(
         padding: const EdgeInsets.all(16),
-        children: const [
-          ComingSoonCard(icon: Icons.storage_outlined, title: 'Database Manager', subtitle: 'M-DB, SQL and users'),
-          ComingSoonCard(icon: Icons.event_repeat_outlined, title: 'Cron Jobs', subtitle: 'M-Cron'),
-          ComingSoonCard(icon: Icons.language, title: 'Domains', subtitle: 'M-Domains'),
-          ComingSoonCard(icon: Icons.merge_type, title: 'Git', subtitle: 'M-Git'),
-          ComingSoonCard(icon: Icons.restore_page_outlined, title: 'Restore', subtitle: 'M-Restore'),
-          ComingSoonCard(icon: Icons.fact_check_outlined, title: 'System Check', subtitle: 'Server health'),
+        children: [
+          LiveToolCard(
+            icon: Icons.storage_outlined,
+            title: 'Database Manager',
+            subtitle: 'Databases, tables, SQL and users',
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const DatabaseManagerScreen())),
+          ),
+          const ComingSoonCard(icon: Icons.event_repeat_outlined, title: 'Cron Jobs', subtitle: 'M-Cron'),
+          const ComingSoonCard(icon: Icons.language, title: 'Domains', subtitle: 'M-Domains'),
+          const ComingSoonCard(icon: Icons.merge_type, title: 'Git', subtitle: 'M-Git'),
+          const ComingSoonCard(icon: Icons.restore_page_outlined, title: 'Restore', subtitle: 'M-Restore'),
+          const ComingSoonCard(icon: Icons.fact_check_outlined, title: 'System Check', subtitle: 'Server health'),
         ],
       ),
     );

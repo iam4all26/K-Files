@@ -198,11 +198,11 @@ class ApiClient {
     throw ApiException(_errs(j) ?? 'The server could not complete this action.');
   }
 
-  Future<Map<String, dynamic>> post(String action, [Map<String, dynamic> fields = const {}, int retry = 0]) async {
+  Future<Map<String, dynamic>> post(String action, [Map<String, dynamic> fields = const {}, int retry = 0, String file = 'actions.php']) async {
     final data = <String, dynamic>{'action': action}..addAll(fields);
     Response r;
     try {
-      r = await dio.post('actions.php',
+      r = await dio.post(file,
           data: data,
           options: Options(
             contentType: Headers.formUrlEncodedContentType,
@@ -218,12 +218,14 @@ class ApiClient {
     }
     if (r.statusCode == 419 && retry < 1) {
       await _refreshToken();
-      return post(action, fields, retry + 1);
+      return post(action, fields, retry + 1, file);
     }
     final j = _json(r.data);
     if (j.isEmpty) throw ApiException('Unexpected reply from the server (HTTP ${r.statusCode}).');
     return j;
   }
+
+  Map<String, dynamic> ok(Map<String, dynamic> j) => _ok(j);
 
   String _arr(List<String> items) => jsonEncode(items);
 
