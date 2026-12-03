@@ -49,6 +49,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
   final Set<String> _sel = {};
   bool _hidden = true;
   bool _grid = false;
+  int _density = 1; // 0 compact, 1 normal, 2 large
   String _sortKey = 'name';
   bool _asc = true;
   _Clip? _clip;
@@ -57,7 +58,48 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
   @override
   void initState() {
     super.initState();
+    _loadView();
     _restoreFolder();
+  }
+
+  Future<void> _loadView() async {
+    try {
+      final d = await Prefs.density();
+      final g = await Prefs.gridView();
+      if (mounted) {
+        setState(() {
+          _density = d.clamp(0, 2);
+          _grid = g;
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _sizeSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ListTile(title: Text('Item size', style: TextStyle(fontWeight: FontWeight.w600))),
+              for (final o in const [[0, 'Compact', 'Small icons, more items on screen'], [1, 'Normal', 'Default size'], [2, 'Large', 'Big icons, easier to tap']])
+                ListTile(
+                  leading: Icon(_density == o[0] ? Icons.radio_button_checked : Icons.radio_button_off, color: context.accent),
+                  title: Text(o[1] as String),
+                  subtitle: Text(o[2] as String),
+                  onTap: () {
+                    setState(() => _density = o[0] as int);
+                    Prefs.saveDensity(_density);
+                    setS(() {});
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _restoreFolder() async {
@@ -923,6 +965,9 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
               case 'sort':
                 _sortSheet();
                 break;
+              case 'size':
+                _sizeSheet();
+                break;
               case 'all':
                 setState(() => _sel.addAll(_all.map((e) => e.path)));
                 break;
@@ -932,6 +977,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
             PopupMenuItem(value: 'file', child: Text('New file')),
             PopupMenuItem(value: 'structure', child: Text('Create structure')),
             PopupMenuItem(value: 'sort', child: Text('Sort by...')),
+            PopupMenuItem(value: 'size', child: Text('Item size...')),
             PopupMenuItem(value: 'all', child: Text('Select all')),
             PopupMenuItem(value: 'trash', child: Text('Open trash')),
           ],
@@ -1002,7 +1048,10 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         b(Icons.arrow_forward, _fwd.isEmpty ? null : _goFwd),
         b(Icons.arrow_upward, cwd == '.' ? null : () => _open(parentOf(cwd))),
         b(Icons.refresh, _refresh),
-        b(_grid ? Icons.view_list : Icons.grid_view, () => setState(() => _grid = !_grid), on: _grid),
+        b(_grid ? Icons.view_list : Icons.grid_view, () {
+          setState(() => _grid = !_grid);
+          Prefs.saveGridView(_grid);
+        }, on: _grid),
         b(_hidden ? Icons.visibility : Icons.visibility_off, () {
           setState(() => _hidden = !_hidden);
           _refresh();
@@ -1016,9 +1065,11 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     return ListTile(
       selected: selected,
       selectedTileColor: context.soft,
-      leading: FileBadge(e),
-      title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: Text(e.isDir ? fmtDate(e.mtime) : '${fmtBytes(e.size)}  -  ${fmtDate(e.mtime)}'),
+      dense: _density == 0,
+      visualDensity: _density == 0 ? VisualDensity.compact : VisualDensity.standard,
+      leading: FileBadge(e, size: const [30.0, 40.0, 54.0][_density]),
+      title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: const [13.0, 15.0, 17.0][_density])),
+      subtitle: Text(e.isDir ? fmtDate(e.mtime) : '${fmtBytes(e.size)}  -  ${fmtDate(e.mtime)}', style: TextStyle(fontSize: const [11.0, 13.0, 14.0][_density])),
       trailing: _sel.isNotEmpty
           ? Checkbox(value: selected, onChanged: (_) => _toggle(e))
           : IconButton(icon: const Icon(Icons.more_vert), onPressed: () => _showActions(e)),
@@ -1043,9 +1094,9 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            FileBadge(e, size: 48),
+            FileBadge(e, size: const [34.0, 48.0, 72.0][_density]),
             const SizedBox(height: 6),
-            Text(e.name, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+            Text(e.name, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: const [11.0, 12.0, 14.0][_density])),
           ],
         ),
       ),
@@ -1078,7 +1129,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
           : _grid
               ? GridView.builder(
                   padding: const EdgeInsets.all(8),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, childAspectRatio: 0.95),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: const [5, 3, 2][_density], childAspectRatio: const [0.85, 0.95, 1.1][_density]),
                   itemCount: v.length,
                   itemBuilder: (_, i) => _cell(v[i]),
                 )

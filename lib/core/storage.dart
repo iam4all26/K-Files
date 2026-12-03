@@ -28,6 +28,11 @@ class Prefs {
     await (await SharedPreferences.getInstance()).setString('last_folder', '$server\n$path');
   }
 
+  static Future<int> density() async => (await SharedPreferences.getInstance()).getInt('density') ?? 1;
+  static Future<void> saveDensity(int v) async => (await SharedPreferences.getInstance()).setInt('density', v);
+  static Future<bool> gridView() async => (await SharedPreferences.getInstance()).getBool('grid') ?? false;
+  static Future<void> saveGridView(bool v) async => (await SharedPreferences.getInstance()).setBool('grid', v);
+
   static Future<void> saveLogin(String server, String user) async {
     final p = await SharedPreferences.getInstance();
     await p.setString('server', server);
