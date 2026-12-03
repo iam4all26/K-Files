@@ -1,0 +1,87 @@
+import 'package:flutter/material.dart';
+
+import '../core/api.dart';
+import '../ui/theme.dart';
+import '../ui/widgets.dart';
+import 'login_screen.dart';
+
+class ToolsScreen extends StatelessWidget {
+  const ToolsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Tools')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: const [
+          ComingSoonCard(icon: Icons.storage_outlined, title: 'Database Manager', subtitle: 'M-DB, SQL and users'),
+          ComingSoonCard(icon: Icons.event_repeat_outlined, title: 'Cron Jobs', subtitle: 'M-Cron'),
+          ComingSoonCard(icon: Icons.language, title: 'Domains', subtitle: 'M-Domains'),
+          ComingSoonCard(icon: Icons.merge_type, title: 'Git', subtitle: 'M-Git'),
+          ComingSoonCard(icon: Icons.restore_page_outlined, title: 'Restore', subtitle: 'M-Restore'),
+          ComingSoonCard(icon: Icons.fact_check_outlined, title: 'System Check', subtitle: 'Server health'),
+        ],
+      ),
+    );
+  }
+}
+
+class BackupsScreen extends StatelessWidget {
+  const BackupsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Backups')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: const [
+          ComingSoonCard(icon: Icons.cloud_upload_outlined, title: 'Backups', subtitle: 'Destinations, schedule and history'),
+        ],
+      ),
+    );
+  }
+}
+
+class MoreScreen extends StatelessWidget {
+  const MoreScreen({super.key});
+
+  Future<void> _logout(BuildContext context) async {
+    await ApiClient.I.logout();
+    if (!context.mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
+      (r) => false,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('More')),
+      body: ListView(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.dns_outlined, color: kPurple),
+            title: const Text('Server'),
+            subtitle: Text(ApiClient.I.base),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.logout, color: kPurple),
+            title: const Text('Sign out'),
+            onTap: () => _logout(context),
+          ),
+          const Divider(height: 1),
+          const AboutListTile(
+            icon: Icon(Icons.info_outline, color: kPurple),
+            applicationName: 'K-Files',
+            applicationVersion: '1.0.0',
+            applicationLegalese: 'Mobile client for the M-Files server control panel.',
+          ),
+        ],
+      ),
+    );
+  }
+}

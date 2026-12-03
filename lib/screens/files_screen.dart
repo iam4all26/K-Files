@@ -1,0 +1,1132 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../core/api.dart';
+import '../core/filetypes.dart';
+import '../core/models.dart';
+import '../core/storage.dart';
+import '../ui/dialogs.dart';
+import '../ui/folder_picker.dart';
+import '../ui/theme.dart';
+import '../ui/widgets.dart';
+import 'editor_screen.dart';
+import 'search_screen.dart';
+import 'viewer_screen.dart';
+
+class FilesScreen extends StatefulWidget {
+  const FilesScreen({super.key});
+  @override
+  State<FilesScreen> createState() => FilesScreenState();
+}
+
+class _Clip {
+  final String op;
+  final List<String> items;
+  const _Clip(this.op, this.items);
+}
+
+class _Act {
+  final IconData icon;
+  final String label;
+  final VoidCallback fn;
+  const _Act(this.icon, this.label, this.fn);
+}
+
+class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  String cwd = '.';
+  List<FileEntry> _all = [];
+  bool _loading = true;
+  String? _error;
+  final List<String> _back = [];
+  final List<String> _fwd = [];
+  final Set<String> _sel = {};
+  bool _hidden = true;
+  bool _grid = false;
+  String _sortKey = 'name';
+  bool _asc = true;
+  _Clip? _clip;
+  final TextEditingController _searchCtl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _load('.');
+  }
+
+  // ------------------------------------------------------------ navigation
+
+  Future<bool> _load(String path) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final r = await ApiClient.I.list(path, hidden: _hidden);
+      if (!mounted) return false;
+      setState(() {
+        cwd = normPath(r.cwd.isEmpty ? path : r.cwd);
+        _all = r.entries;
+        _sel.clear();
+        _loading = false;
+      });
+      return true;
+    } catch (e) {
+      if (!mounted) return false;
+      setState(() {
+        _loading = false;
+        _error = e is ApiException ? e.message : 'Could not load this folder.';
+      });
+      return false;
+    }
+  }
+
+  Future<void> _open(String path) async {
+    final prev = cwd;
+    final ok = await _load(path);
+    if (ok && prev != cwd) {
+      _back.add(prev);
+      _fwd.clear();
+    }
+  }
+
+  Future<void> _refresh() => _load(cwd);
+
+  Future<void> _goBack() async {
+    if (_back.isEmpty) return;
+    final p = _back.removeLast();
+    _fwd.add(cwd);
+    await _load(p);
+  }
+
+  Future<void> _goFwd() async {
+    if (_fwd.isEmpty) return;
+    final p = _fwd.removeLast();
+    _back.add(cwd);
+    await _load(p);
+  }
+
+  bool handleBack() {
+    if (_sel.isNotEmpty) {
+      setState(() => _sel.clear());
+      return true;
+    }
+    if (cwd != '.') {
+      _open(parentOf(cwd));
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _guard(Future<void> Function() f) async {
+    try {
+      await f();
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    }
+  }
+
+  void _report(Map<String, dynamic> r, String ok) {
+    final errs = r['errors'];
+    if (errs is List && errs.isNotEmpty) {
+      showError(context, errs.join('\n'));
+    } else {
+      toast(context, ok);
+    }
+  }
+
+  List<FileEntry> get _view {
+    final l = List<FileEntry>.of(_all);
+    int cmp(FileEntry a, FileEntry b) {
+      if (a.isDir != b.isDir) return a.isDir ? -1 : 1;
+      int r;
+      switch (_sortKey) {
+        case 'size':
+          r = a.size.compareTo(b.size);
+          break;
+        case 'date':
+          r = a.mtime.compareTo(b.mtime);
+          break;
+        case 'type':
+          r = a.ext.compareTo(b.ext);
+          if (r == 0) r = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+          break;
+        default:
+          r = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      }
+      return _asc ? r : -r;
+    }
+
+    l.sort(cmp);
+    return l;
+  }
+
+  List<FileEntry> get _selected => _all.where((e) => _sel.contains(e.path)).toList();
+  List<String> _paths(List<FileEntry> l) => l.map((e) => e.path).toList();
+
+  void _toggle(FileEntry e) {
+    setState(() {
+      if (!_sel.remove(e.path)) _sel.add(e.path);
+    });
+  }
+
+  // ----------------------------------------------------------- open / edit
+
+  Future<void> _openEntry(FileEntry e) async {
+    if (_sel.isNotEmpty) {
+      _toggle(e);
+      return;
+    }
+    if (e.isDir) {
+      await _open(e.path);
+      return;
+    }
+    if (isTrashPath(cwd)) {
+      _showActions(e);
+      return;
+    }
+    if (isImageEntry(e)) {
+      await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ImageViewerScreen(entry: e)));
+      return;
+    }
+    if (isTextEntry(e)) {
+      await _edit(e);
+      return;
+    }
+    if (e.extractable) {
+      await _extractFlow(e);
+      return;
+    }
+    await _download([e], open: true);
+  }
+
+  Future<void> _edit(FileEntry e) async {
+    if (e.size > 5242880) {
+      toast(context, 'This file is too large to edit (limit 5 MB).');
+      return;
+    }
+    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => EditorScreen(entry: e)));
+    if (mounted) await _refresh();
+  }
+
+  Future<void> _openSearch(String q) async {
+    final r = await Navigator.push<FileEntry>(
+      context,
+      MaterialPageRoute<FileEntry>(builder: (_) => SearchScreen(path: cwd, initial: q)),
+    );
+    if (r == null || !mounted) return;
+    if (r.isDir) {
+      await _open(r.path);
+    } else {
+      await _open(parentOf(r.path));
+      if (mounted) await _openEntry(r);
+    }
+  }
+
+  // ------------------------------------------------------------- download
+
+  Future<void> _download(List<FileEntry> items, {bool open = false}) => _guard(() async {
+        final single = items.length == 1 && !items.first.isDir;
+        final dir = await downloadDir();
+        final stamp = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        final fname = single ? items.first.name : (items.length == 1 ? '${items.first.name}.zip' : 'k-files-$stamp.zip');
+        final target = await uniqueLocalPath(dir, fname);
+        final ok = await runWithProgress<bool>(context, 'Downloading', (c) async {
+          c.update(null, fname);
+          await ApiClient.I.downloadTo(
+            target,
+            file: single ? items.first.path : null,
+            items: single ? null : _paths(items),
+            onProgress: c.update,
+            cancel: c.token,
+          );
+          return true;
+        });
+        if (ok != true) {
+          try {
+            await File(target).delete();
+          } catch (_) {}
+          return;
+        }
+        if (!mounted) return;
+        if (open) {
+          await _openLocal(target);
+        } else {
+          await _afterDownload(target);
+        }
+      });
+
+  Future<void> _openLocal(String path) async {
+    final r = await OpenFilex.open(path);
+    if (r.type != ResultType.done && mounted) {
+      toast(context, 'No app found to open this file. Use Share to send it to another app.');
+      await _afterDownload(path);
+    }
+  }
+
+  Future<void> _afterDownload(String path) async {
+    final size = await File(path).length();
+    final name = path.split('/').last;
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('Download complete', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text('$name (${fmtBytes(size)})\nSaved in the app Downloads folder'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.open_in_new),
+              title: const Text('Open'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _openLocal(path);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.share),
+              title: const Text('Share or send to another app'),
+              onTap: () {
+                Navigator.pop(ctx);
+                Share.shareXFiles([XFile(path)]);
+              },
+            ),
+            if (size <= 50 * 1024 * 1024)
+              ListTile(
+                leading: const Icon(Icons.save_alt),
+                title: const Text('Save to a folder on this phone'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _saveToDevice(path, name);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _saveToDevice(String path, String name) => _guard(() async {
+        final bytes = await File(path).readAsBytes();
+        final r = await FilePicker.platform.saveFile(dialogTitle: 'Save file', fileName: name, bytes: bytes);
+        if (r != null && mounted) toast(context, 'Saved');
+      });
+
+  // --------------------------------------------------------------- upload
+
+  Future<void> _upload() => _guard(() async {
+        final res = await FilePicker.platform.pickFiles(allowMultiple: true);
+        if (res == null) return;
+        final files = res.files.where((f) => f.path != null).toList();
+        if (files.isEmpty) return;
+        final n = await runWithProgress<int>(context, 'Uploading', (c) async {
+          var done = 0;
+          for (var i = 0; i < files.length; i++) {
+            final f = files[i];
+            await ApiClient.I.upload(
+              cwd,
+              File(f.path!),
+              name: f.name,
+              cancel: c.token,
+              onProgress: (v, l) => c.update(v == null ? null : (i + v) / files.length, '${i + 1} of ${files.length}: ${f.name}'),
+            );
+            done++;
+          }
+          return done;
+        });
+        if (mounted) {
+          toast(context, n == null ? 'Upload cancelled' : 'Uploaded $n file(s)');
+          await _refresh();
+        }
+      });
+
+  // ------------------------------------------------------- simple actions
+
+  Future<void> _mkdir() => _guard(() async {
+        final n = await promptText(context, 'New folder', label: 'Folder name', action: 'Create');
+        if (n == null || n.isEmpty) return;
+        await ApiClient.I.mkdir(cwd, n);
+        await _refresh();
+      });
+
+  Future<void> _mkfile() => _guard(() async {
+        final n = await promptText(context, 'New file', label: 'File name', action: 'Create');
+        if (n == null || n.isEmpty) return;
+        await ApiClient.I.mkfile(cwd, n);
+        await _refresh();
+      });
+
+  Future<void> _structure() => _guard(() async {
+        final t = await promptText(context, 'Create structure',
+            label: 'Folder tree', multiline: true, hint: 'site/\n  index.php\n  assets/\n    app.css', action: 'Create');
+        if (t == null || t.isEmpty) return;
+        final log = await ApiClient.I.createStructure(cwd, t);
+        if (mounted) {
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Structure created'),
+              content: SingleChildScrollView(child: Text(log.isEmpty ? 'Done.' : log.join('\n'))),
+              actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+            ),
+          );
+        }
+        await _refresh();
+      });
+
+  Future<void> _rename(FileEntry e) => _guard(() async {
+        final n = await promptText(context, 'Rename', label: 'New name', initial: e.name, action: 'Rename');
+        if (n == null || n.isEmpty || n == e.name) return;
+        await ApiClient.I.rename(e.path, n);
+        await _refresh();
+      });
+
+  Future<void> _trashItems(List<FileEntry> items) => _guard(() async {
+        final ok = await confirmDialog(
+          context,
+          'Move to trash',
+          items.length == 1 ? 'Move "${items.first.name}" to the trash?' : 'Move ${items.length} items to the trash?',
+          action: 'Move to trash',
+        );
+        if (!ok) return;
+        _report(await ApiClient.I.trash(_paths(items)), 'Moved to trash');
+        await _refresh();
+      });
+
+  Future<void> _restore(List<FileEntry> items) => _guard(() async {
+        _report(await ApiClient.I.restore(_paths(items)), 'Restored');
+        await _refresh();
+      });
+
+  Future<void> _deleteForever(List<FileEntry> items) => _guard(() async {
+        final ok = await confirmDialog(context, 'Delete forever',
+            'This cannot be undone. Delete ${items.length == 1 ? '"${items.first.name}"' : '${items.length} items'} permanently?',
+            action: 'Delete', danger: true);
+        if (!ok) return;
+        _report(await ApiClient.I.deleteForever(_paths(items)), 'Deleted');
+        await _refresh();
+      });
+
+  Future<void> _emptyTrash() => _guard(() async {
+        final ok = await confirmDialog(context, 'Empty trash', 'Permanently delete everything in the trash?',
+            action: 'Empty trash', danger: true);
+        if (!ok) return;
+        _report(await ApiClient.I.emptyTrash(), 'Trash emptied');
+        await _refresh();
+      });
+
+  // ------------------------------------------------------- copy / move
+
+  void _setClip(String op, List<FileEntry> items) {
+    setState(() {
+      _clip = _Clip(op, _paths(items));
+      _sel.clear();
+    });
+    toast(context, '${items.length} item(s) ready to ${op == 'copy' ? 'copy' : 'move'}. Open a folder and tap Paste.');
+  }
+
+  Future<void> _paste() => _guard(() async {
+        final c = _clip;
+        if (c == null) return;
+        await _transferTo(c.op, c.items, cwd);
+        if (c.op == 'move' && mounted) setState(() => _clip = null);
+      });
+
+  Future<void> _transferTo(String op, List<String> items, String dest) async {
+    Future<Map<String, dynamic>?> run(String conflict) => runWithProgress<Map<String, dynamic>>(
+          context,
+          op == 'copy' ? 'Copying' : 'Moving',
+          (c) async {
+            c.update(null, 'Please wait...');
+            return ApiClient.I.transfer(op, items, dest, conflict);
+          },
+        );
+    var r = await run('ask');
+    if (r == null) return;
+    if (r['status'] == 2) {
+      final names = (r['conflicts'] as List? ?? const []).map((x) => '$x').toList();
+      if (!mounted) return;
+      final mode = await showDialog<String>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: Text('${names.length} item(s) already exist'),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text(names.take(4).join(', ') + (names.length > 4 ? ' ...' : '')),
+            ),
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'overwrite'), child: const Text('Overwrite')),
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'rename'), child: const Text('Keep both')),
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'skip'), child: const Text('Skip these')),
+          ],
+        ),
+      );
+      if (mode == null) return;
+      r = await run(mode);
+      if (r == null) return;
+    }
+    if (mounted) _report(r, '${op == 'copy' ? 'Copied' : 'Moved'} ${r['done'] ?? ''} item(s)');
+    await _refresh();
+  }
+
+  Future<void> _transferPick(String op, List<FileEntry> items) => _guard(() async {
+        final dest = await pickFolder(context, start: cwd, title: op == 'copy' ? 'Copy to' : 'Move to');
+        if (dest == null) return;
+        await _transferTo(op, _paths(items), dest);
+      });
+
+  // ------------------------------------------------------ zip / unzip
+
+  Future<void> _compress(List<FileEntry> items) => _guard(() async {
+        final base = items.length == 1 ? items.first.name : 'archive';
+        final name = await promptText(context, 'Create zip', label: 'Archive name', initial: '$base.zip', action: 'Next');
+        if (name == null || name.isEmpty) return;
+        final paths = _paths(items);
+        final scan = await runWithProgress<Map<String, dynamic>>(context, 'Scanning', (c) async {
+          c.update(null, 'Counting files...');
+          return ApiClient.I.zipScan(paths, cwd, name);
+        });
+        if (scan == null || !mounted) return;
+        final job = '${scan['job']}';
+        final opts = await _zipOptions(scan);
+        if (opts == null) {
+          await ApiClient.I.zipCancel(job);
+          return;
+        }
+        final r = await runWithProgress<Map<String, dynamic>>(
+          context,
+          'Creating zip',
+          (c) => ApiClient.I.zipRun(
+            items: paths,
+            dir: cwd,
+            name: name,
+            job: job,
+            skip: opts.skip,
+            mode: opts.mode,
+            onProgress: c.update,
+            cancelled: () => c.cancelled,
+          ),
+        );
+        if (!mounted) return;
+        toast(context, r == null ? 'Cancelled' : 'Created ${r['name'] ?? name}');
+        await _refresh();
+      });
+
+  Future<({List<String> skip, String mode})?> _zipOptions(Map<String, dynamic> scan) {
+    final cats = <String, Map<String, dynamic>>{};
+    final raw = scan['cats'];
+    if (raw is Map) {
+      raw.forEach((k, v) {
+        if (v is Map && ((v['files'] as num?) ?? 0) > 0) cats['$k'] = Map<String, dynamic>.from(v);
+      });
+    }
+    final include = <String, bool>{for (final k in cats.keys) k: true};
+    String mode = 'fast';
+    String cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+    return showDialog<({List<String> skip, String mode})>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('Zip options'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${scan['files']} files, ${scan['dirs']} folders, ${fmtBytes((scan['bytes'] as num?) ?? 0)}'),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: mode,
+                  decoration: const InputDecoration(labelText: 'Compression'),
+                  items: const [
+                    DropdownMenuItem(value: 'fast', child: Text('Fast (recommended)')),
+                    DropdownMenuItem(value: 'small', child: Text('Smallest file')),
+                    DropdownMenuItem(value: 'store', child: Text('No compression')),
+                  ],
+                  onChanged: (v) => setS(() => mode = v ?? 'fast'),
+                ),
+                if (cats.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  const Text('Include these file types', style: TextStyle(fontWeight: FontWeight.w700)),
+                  for (final e in cats.entries)
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      value: include[e.key],
+                      onChanged: (v) => setS(() => include[e.key] = v ?? true),
+                      title: Text(cap(e.key)),
+                      subtitle: Text('${e.value['files']} files, ${fmtBytes((e.value['bytes'] as num?) ?? 0)}'),
+                    ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () => Navigator.pop(
+                ctx,
+                (skip: include.entries.where((e) => !e.value).map((e) => e.key).toList(), mode: mode),
+              ),
+              child: const Text('Create zip'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _extractFlow(FileEntry e) => _guard(() async {
+        final choice = await showModalBottomSheet<String>(
+          context: context,
+          builder: (ctx) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: const Text('Archive')),
+                ListTile(leading: const Icon(Icons.folder_open), title: const Text('Extract here'), onTap: () => Navigator.pop(ctx, 'here')),
+                ListTile(leading: const Icon(Icons.create_new_folder_outlined), title: const Text('Extract to a new folder'), onTap: () => Navigator.pop(ctx, 'folder')),
+                ListTile(leading: const Icon(Icons.drive_file_move_outline), title: const Text('Extract to...'), onTap: () => Navigator.pop(ctx, 'path')),
+                ListTile(leading: const Icon(Icons.download), title: const Text('Download archive'), onTap: () => Navigator.pop(ctx, 'download')),
+              ],
+            ),
+          ),
+        );
+        if (choice == null) return;
+        if (choice == 'download') {
+          await _download([e]);
+          return;
+        }
+        var dest = '';
+        if (choice == 'path') {
+          if (!mounted) return;
+          final d = await pickFolder(context, start: cwd, title: 'Extract to');
+          if (d == null) return;
+          dest = d;
+        }
+        if (!mounted) return;
+        final r = await runWithProgress<Map<String, dynamic>>(
+          context,
+          'Extracting',
+          (c) => ApiClient.I.extractRun(entry: e, mode: choice, dest: dest, onProgress: c.update, cancelled: () => c.cancelled),
+        );
+        if (!mounted) return;
+        if (r == null) {
+          toast(context, 'Cancelled');
+        } else {
+          final skipped = (r['skipped'] as num?) ?? 0;
+          toast(context, 'Extracted ${r['count'] ?? ''} file(s)${skipped > 0 ? ', skipped $skipped unsafe entries' : ''}');
+        }
+        await _refresh();
+      });
+
+  // ---------------------------------------------------- info / permissions
+
+  Widget _kv(String k, String v) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 2, child: Text(k, style: const TextStyle(color: Colors.black54))),
+            Expanded(flex: 3, child: SelectableText(v)),
+          ],
+        ),
+      );
+
+  Future<void> _info(List<FileEntry> items) => _guard(() async {
+        final r = await runWithProgress<Map<String, dynamic>>(context, 'Reading properties', (c) async {
+          c.update(null, '');
+          return ApiClient.I.info(_paths(items));
+        });
+        if (r == null || !mounted) return;
+        final rows = (r['items'] as List? ?? const []).map((x) => Map<String, dynamic>.from(x as Map)).toList();
+        final tot = Map<String, dynamic>.from((r['total'] as Map?) ?? const {});
+        final partial = tot['partial'] == true ? ' (partial)' : '';
+        final kids = <Widget>[];
+        if (rows.length == 1) {
+          final x = rows.first;
+          kids.addAll([
+            _kv('Path', '${x['path']}'),
+            _kv('Type', '${x['type'] == 'dir' ? 'Folder' : x['mime'] ?? 'File'}'),
+            _kv('Size', '${fmtBytes((x['size'] as num?) ?? 0)}$partial'),
+            if (x['type'] == 'dir') _kv('Contains', '${x['files']} files, ${x['dirs']} folders'),
+            _kv('Permissions', '${x['perm']}'),
+            _kv('Owner', '${x['owner']}'),
+            _kv('Modified', fmtDate(((x['mtime'] as num?) ?? 0).toInt())),
+            _kv('Writable', x['writable'] == true ? 'Yes' : 'No'),
+          ]);
+        } else {
+          kids.addAll([
+            _kv('Items', '${rows.length}'),
+            _kv('Total size', '${fmtBytes((tot['size'] as num?) ?? 0)}$partial'),
+            _kv('Files', '${tot['files']}'),
+            _kv('Folders', '${tot['dirs']}'),
+          ]);
+        }
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(rows.length == 1 ? '${rows.first['name']}' : 'Properties'),
+            content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: kids)),
+            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+          ),
+        );
+      });
+
+  Future<void> _chmod(List<FileEntry> items) => _guard(() async {
+        var initial = items.length == 1 ? items.first.perm : '644';
+        if (initial.length == 4 && initial.startsWith('0')) initial = initial.substring(1);
+        final ctl = TextEditingController(text: initial);
+        var fix = false;
+        final res = await showDialog<({String mode, bool fix})>(
+          context: context,
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, setS) => AlertDialog(
+              title: const Text('Permissions'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: ctl,
+                    enabled: !fix,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Mode (octal)', hintText: '644'),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final m in const ['644', '755', '600', '700'])
+                        ActionChip(label: Text(m), onPressed: fix ? null : () => setS(() => ctl.text = m)),
+                    ],
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: fix,
+                    onChanged: (v) => setS(() => fix = v ?? false),
+                    title: const Text('Reset everything inside'),
+                    subtitle: const Text('Folders 755, files 644'),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, (mode: ctl.text.trim(), fix: fix)), child: const Text('Apply')),
+              ],
+            ),
+          ),
+        );
+        if (res == null) return;
+        await ApiClient.I.chmod(_paths(items), res.mode, res.fix);
+        if (mounted) toast(context, 'Permissions updated');
+        await _refresh();
+      });
+
+  // ----------------------------------------------------------- menus
+
+  void _showActions(FileEntry e) {
+    final trash = isTrashPath(cwd);
+    final acts = <_Act>[];
+    if (trash) {
+      acts.addAll([
+        _Act(Icons.restore, 'Restore', () => _restore([e])),
+        _Act(Icons.delete_forever, 'Delete forever', () => _deleteForever([e])),
+        _Act(Icons.info_outline, 'Properties', () => _info([e])),
+      ]);
+    } else {
+      acts.add(_Act(Icons.open_in_new, 'Open', () => _openEntry(e)));
+      if (!e.isDir && isTextEntry(e)) acts.add(_Act(Icons.edit_outlined, 'Edit', () => _edit(e)));
+      if (!e.isDir && e.extractable) acts.add(_Act(Icons.unarchive_outlined, 'Extract', () => _extractFlow(e)));
+      acts.addAll([
+        _Act(Icons.download, 'Download', () => _download([e])),
+        _Act(Icons.drive_file_rename_outline, 'Rename', () => _rename(e)),
+        _Act(Icons.copy, 'Copy', () => _setClip('copy', [e])),
+        _Act(Icons.content_cut, 'Cut', () => _setClip('move', [e])),
+        _Act(Icons.file_copy_outlined, 'Copy to...', () => _transferPick('copy', [e])),
+        _Act(Icons.drive_file_move_outline, 'Move to...', () => _transferPick('move', [e])),
+        _Act(Icons.archive_outlined, 'Compress to zip', () => _compress([e])),
+        _Act(Icons.lock_outline, 'Permissions', () => _chmod([e])),
+        _Act(Icons.info_outline, 'Properties', () => _info([e])),
+        _Act(Icons.delete_outline, 'Move to trash', () => _trashItems([e])),
+      ]);
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: FileBadge(e),
+                title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text(e.isDir ? fmtDate(e.mtime) : '${fmtBytes(e.size)}  -  ${fmtDate(e.mtime)}'),
+              ),
+              const Divider(height: 1),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final a in acts)
+                      ListTile(
+                        leading: Icon(a.icon, color: kPurple),
+                        title: Text(a.label),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          a.fn();
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _sortSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ListTile(title: Text('Sort by', style: TextStyle(fontWeight: FontWeight.w800))),
+              for (final o in const [['name', 'Name'], ['size', 'Size'], ['date', 'Date modified'], ['type', 'Type']])
+                ListTile(
+                  leading: Icon(_sortKey == o[0] ? Icons.radio_button_checked : Icons.radio_button_off, color: kPurple),
+                  title: Text(o[1]),
+                  onTap: () {
+                    setState(() => _sortKey = o[0]);
+                    setS(() {});
+                  },
+                ),
+              SwitchListTile(
+                title: const Text('Ascending'),
+                value: _asc,
+                onChanged: (v) {
+                  setState(() => _asc = v);
+                  setS(() {});
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------- build
+
+  AppBar _appBar() {
+    final trash = isTrashPath(cwd);
+    if (_sel.isNotEmpty) {
+      final items = _selected;
+      return AppBar(
+        leading: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _sel.clear())),
+        title: Text('${_sel.length} selected'),
+        actions: [
+          if (!trash) ...[
+            IconButton(tooltip: 'Copy', icon: const Icon(Icons.copy), onPressed: () => _setClip('copy', items)),
+            IconButton(tooltip: 'Cut', icon: const Icon(Icons.content_cut), onPressed: () => _setClip('move', items)),
+            IconButton(tooltip: 'Download', icon: const Icon(Icons.download), onPressed: () => _download(items)),
+            IconButton(tooltip: 'Move to trash', icon: const Icon(Icons.delete_outline), onPressed: () => _trashItems(items)),
+          ] else ...[
+            IconButton(tooltip: 'Restore', icon: const Icon(Icons.restore), onPressed: () => _restore(items)),
+            IconButton(tooltip: 'Delete forever', icon: const Icon(Icons.delete_forever), onPressed: () => _deleteForever(items)),
+          ],
+          PopupMenuButton<String>(
+            onSelected: (v) {
+              switch (v) {
+                case 'all':
+                  setState(() => _sel.addAll(_all.map((e) => e.path)));
+                  break;
+                case 'zip':
+                  _compress(items);
+                  break;
+                case 'extract':
+                  _extractFlow(items.first);
+                  break;
+                case 'rename':
+                  _rename(items.first);
+                  break;
+                case 'copyto':
+                  _transferPick('copy', items);
+                  break;
+                case 'moveto':
+                  _transferPick('move', items);
+                  break;
+                case 'perm':
+                  _chmod(items);
+                  break;
+                case 'info':
+                  _info(items);
+                  break;
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'all', child: Text('Select all')),
+              if (!trash) const PopupMenuItem(value: 'zip', child: Text('Compress to zip')),
+              if (!trash && items.length == 1 && items.first.extractable) const PopupMenuItem(value: 'extract', child: Text('Extract')),
+              if (!trash && items.length == 1) const PopupMenuItem(value: 'rename', child: Text('Rename')),
+              if (!trash) const PopupMenuItem(value: 'copyto', child: Text('Copy to...')),
+              if (!trash) const PopupMenuItem(value: 'moveto', child: Text('Move to...')),
+              if (!trash) const PopupMenuItem(value: 'perm', child: Text('Permissions')),
+              const PopupMenuItem(value: 'info', child: Text('Properties')),
+            ],
+          ),
+        ],
+      );
+    }
+    return AppBar(
+      title: const Row(children: [Icon(Icons.folder, color: kYellow), SizedBox(width: 8), Text('KFiles', style: TextStyle(fontWeight: FontWeight.w800))]),
+      actions: [
+        IconButton(tooltip: 'Search', icon: const Icon(Icons.search), onPressed: () => _openSearch(_searchCtl.text.trim())),
+        PopupMenuButton<String>(
+          onSelected: (v) {
+            switch (v) {
+              case 'file':
+                _mkfile();
+                break;
+              case 'structure':
+                _structure();
+                break;
+              case 'trash':
+                _open('.trash');
+                break;
+              case 'sort':
+                _sortSheet();
+                break;
+              case 'all':
+                setState(() => _sel.addAll(_all.map((e) => e.path)));
+                break;
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'file', child: Text('New file')),
+            PopupMenuItem(value: 'structure', child: Text('Create structure')),
+            PopupMenuItem(value: 'sort', child: Text('Sort by...')),
+            PopupMenuItem(value: 'all', child: Text('Select all')),
+            PopupMenuItem(value: 'trash', child: Text('Open trash')),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _breadcrumb() {
+    final segs = pathSegments(cwd);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          InkWell(onTap: () => _open('.'), child: const Padding(padding: EdgeInsets.all(6), child: Icon(Icons.home, color: kPurple))),
+          for (var i = 0; i < segs.length; i++) ...[
+            const Icon(Icons.chevron_right, size: 18, color: Colors.black45),
+            InkWell(
+              onTap: () => _open(segs.sublist(0, i + 1).join('/')),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                child: Text(segs[i], style: TextStyle(fontWeight: i == segs.length - 1 ? FontWeight.w800 : FontWeight.w500)),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _toolbar() {
+    Widget b(IconData i, VoidCallback? f, {bool on = false}) => Expanded(
+          child: IconButton(
+            icon: Icon(i, color: on ? kPurple : null),
+            onPressed: f,
+            style: IconButton.styleFrom(backgroundColor: on ? kPurpleSoft : const Color(0xFFF4F2FB)),
+          ),
+        );
+    return Row(
+      children: [
+        b(Icons.arrow_back, _back.isEmpty ? null : _goBack),
+        b(Icons.arrow_forward, _fwd.isEmpty ? null : _goFwd),
+        b(Icons.arrow_upward, cwd == '.' ? null : () => _open(parentOf(cwd))),
+        b(Icons.refresh, _refresh),
+        b(_grid ? Icons.view_list : Icons.grid_view, () => setState(() => _grid = !_grid), on: _grid),
+        b(_hidden ? Icons.visibility : Icons.visibility_off, () {
+          setState(() => _hidden = !_hidden);
+          _refresh();
+        }, on: _hidden),
+      ],
+    );
+  }
+
+  Widget _row(FileEntry e) {
+    final selected = _sel.contains(e.path);
+    return ListTile(
+      selected: selected,
+      selectedTileColor: kPurpleSoft,
+      leading: FileBadge(e),
+      title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+      subtitle: Text(e.isDir ? fmtDate(e.mtime) : '${fmtBytes(e.size)}  -  ${fmtDate(e.mtime)}'),
+      trailing: _sel.isNotEmpty
+          ? Checkbox(value: selected, onChanged: (_) => _toggle(e))
+          : IconButton(icon: const Icon(Icons.more_vert), onPressed: () => _showActions(e)),
+      onTap: () => _openEntry(e),
+      onLongPress: () => _toggle(e),
+    );
+  }
+
+  Widget _cell(FileEntry e) {
+    final selected = _sel.contains(e.path);
+    return InkWell(
+      onTap: () => _openEntry(e),
+      onLongPress: () => _toggle(e),
+      child: Container(
+        margin: const EdgeInsets.all(4),
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: selected ? kPurpleSoft : const Color(0xFFF7F5FF),
+          borderRadius: BorderRadius.circular(12),
+          border: selected ? Border.all(color: kPurple, width: 2) : null,
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            FileBadge(e, size: 48),
+            const SizedBox(height: 6),
+            Text(e.name, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _body() {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(_error!, textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: _refresh, child: const Text('Try again')),
+              TextButton(onPressed: () => _open('.'), child: const Text('Go to home folder')),
+            ],
+          ),
+        ),
+      );
+    }
+    final v = _view;
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: v.isEmpty
+          ? ListView(children: const [SizedBox(height: 120), Center(child: Text('This folder is empty'))])
+          : _grid
+              ? GridView.builder(
+                  padding: const EdgeInsets.all(8),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, childAspectRatio: 0.95),
+                  itemCount: v.length,
+                  itemBuilder: (_, i) => _cell(v[i]),
+                )
+              : ListView.separated(
+                  itemCount: v.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (_, i) => _row(v[i]),
+                ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final trash = isTrashPath(cwd);
+    final clip = _clip;
+    return Scaffold(
+      appBar: _appBar(),
+      body: Column(
+        children: [
+          Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: _breadcrumb()),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: _toolbar()),
+          if (!trash)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+              child: Row(
+                children: [
+                  Expanded(child: FilledButton.icon(onPressed: _mkdir, icon: const Icon(Icons.add), label: const Text('New Folder'))),
+                  const SizedBox(width: 8),
+                  Expanded(child: FilledButton.tonalIcon(onPressed: _upload, icon: const Icon(Icons.upload), label: const Text('Upload'))),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: () => setState(() {
+                        if (_sel.isEmpty && _all.isNotEmpty) _sel.add(_view.first.path);
+                      }),
+                      icon: const Icon(Icons.check),
+                      label: const Text('Select'),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+                  onPressed: _emptyTrash,
+                  icon: const Icon(Icons.delete_forever),
+                  label: const Text('Empty trash'),
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            child: TextField(
+              controller: _searchCtl,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (q) => _openSearch(q.trim()),
+              decoration: const InputDecoration(hintText: 'Search files and folders...', prefixIcon: Icon(Icons.search)),
+            ),
+          ),
+          if (clip != null)
+            Material(
+              color: kPurpleSoft,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  children: [
+                    Icon(clip.op == 'copy' ? Icons.copy : Icons.content_cut, size: 18, color: kPurple),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('${clip.items.length} item(s) to ${clip.op == 'copy' ? 'copy' : 'move'}')),
+                    TextButton(onPressed: _paste, child: const Text('Paste here')),
+                    IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => setState(() => _clip = null)),
+                  ],
+                ),
+              ),
+            ),
+          Expanded(child: _body()),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,24 @@
+name: kfiles
+description: K-Files, the mobile client for the M-Files server control panel.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.3.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  dio: ^5.7.0
+  cookie_jar: ^4.0.8
+  dio_cookie_manager: ^3.1.1
+  path_provider: ^2.1.4
+  shared_preferences: ^2.3.2
+  file_picker: ^8.1.2
+  open_filex: ^4.5.0
+  share_plus: ^10.0.2
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/app_icon.png
