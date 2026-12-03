@@ -57,7 +57,16 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
   @override
   void initState() {
     super.initState();
-    _load('.');
+    _restoreFolder();
+  }
+
+  Future<void> _restoreFolder() async {
+    var start = '.';
+    try {
+      start = await Prefs.lastFolder(ApiClient.I.base);
+    } catch (_) {}
+    final ok = await _load(start);
+    if (!ok && start != '.' && mounted) await _load('.');
   }
 
   // ------------------------------------------------------------ navigation
@@ -76,6 +85,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         _sel.clear();
         _loading = false;
       });
+      Prefs.saveLastFolder(ApiClient.I.base, cwd);
       return true;
     } catch (e) {
       if (!mounted) return false;

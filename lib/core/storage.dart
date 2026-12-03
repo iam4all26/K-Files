@@ -16,6 +16,18 @@ class Prefs {
     await (await SharedPreferences.getInstance()).setString('theme', m == ThemeMode.dark ? 'dark' : (m == ThemeMode.light ? 'light' : 'system'));
   }
 
+  static Future<String> lastFolder(String server) async {
+    final v = (await SharedPreferences.getInstance()).getString('last_folder') ?? '';
+    final i = v.indexOf('\n');
+    if (i < 0 || v.substring(0, i) != server) return '.';
+    final p = v.substring(i + 1);
+    return p.isEmpty ? '.' : p;
+  }
+
+  static Future<void> saveLastFolder(String server, String path) async {
+    await (await SharedPreferences.getInstance()).setString('last_folder', '$server\n$path');
+  }
+
   static Future<void> saveLogin(String server, String user) async {
     final p = await SharedPreferences.getInstance();
     await p.setString('server', server);
