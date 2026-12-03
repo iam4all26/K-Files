@@ -5,6 +5,7 @@ import '../../core/db_api.dart';
 import '../../core/models.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/theme.dart';
+import 'connection_dialogs.dart';
 import 'db_widgets.dart';
 import 'mysql_users_screen.dart';
 import 'sql_editor_screen.dart';
@@ -25,6 +26,7 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
   bool _loading = true;
   String? _error;
   bool _showSystem = false;
+  bool _noConn = false;
   final TextEditingController _search = TextEditingController();
 
   @override
@@ -39,6 +41,12 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
       _error = null;
     });
     try {
+      final has = await DbApi.ensureConnection(force: true);
+      if (!has) {
+        if (mounted) setState(() { _noConn = true; _loading = false; });
+        return;
+      }
+      _noConn = false;
       final info = await DbApi.serverInfo();
       final dbs = await DbApi.databases();
       if (!mounted) return;
@@ -121,7 +129,9 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _error != null
+          : _noConn
+              ? _noConnection()
+              : _error != null
               ? ErrorPanel(message: _error!, onRetry: _load)
               : RefreshIndicator(
                   onRefresh: _load,
@@ -134,8 +144,12 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         child: ListTile(
                           leading: const CircleAvatar(backgroundColor: Color(0xFF2E7D32), child: Icon(Icons.check, color: Colors.white)),
-                          title: const Text('MySQL Connection', style: TextStyle(fontWeight: FontWeight.w600)),
+                          onTap: () async {
+                            if (await showConnectionManager(context)) _load();
+                          },
+                          title: Text(DbApi.connName, style: const TextStyle(fontWeight: FontWeight.w600)),
                           subtitle: Text('Connected (${info?['server'] ?? ''})'),
+                          trailing: const Icon(Icons.swap_horiz),
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -205,6 +219,34 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
                 ),
     );
   }
+
+  Widget _noConnection() => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.storage_outlined, size: 56, color: context.accent),
+              const SizedBox(height: 14),
+              const Text('No MySQL connection saved yet', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 17)),
+              const SizedBox(height: 8),
+              Text(
+                'Add a MySQL user that has access to your databases (created in cPanel). The app saves it on your server, the same way the M-Files web panel does.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: context.muted),
+              ),
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                onPressed: () async {
+                  if (await showConnectionForm(context)) _load();
+                },
+                icon: const Icon(Icons.add),
+                label: const Text('Add connection'),
+              ),
+            ],
+          ),
+        ),
+      );
 
   Widget _stat(BuildContext context, String top, String bottom) => Expanded(
         child: Card(

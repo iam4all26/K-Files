@@ -1,13 +1,56 @@
 import 'dart:convert';
 
 import 'api.dart';
+import 'storage.dart';
 
 /// Client for sql_actions.php (the M-DB backend). Uses the same session and security token as the file manager.
 class DbApi {
+  /// Id of the saved MySQL connection in use (empty until resolved).
+  static String conn = '';
+  static List<Map<String, dynamic>> conns = [];
+  static bool _resolved = false;
+
   static Future<Map<String, dynamic>> _call(String action, [Map<String, dynamic> f = const {}]) async {
-    final j = await ApiClient.I.post(action, {'conn': 'default', ...f}, 0, 'sql_actions.php');
+    if (!_resolved && !action.startsWith('conn_') && !action.startsWith('cp_')) await ensureConnection();
+    final fields = <String, dynamic>{if (conn.isNotEmpty) 'conn': conn, ...f};
+    final j = await ApiClient.I.post(action, fields, 0, 'sql_actions.php');
     return ApiClient.I.ok(j);
   }
+
+  static Future<List<Map<String, dynamic>>> connList() async => _list((await _call('conn_list'))['data']);
+
+  /// Picks the saved connection (the last one used, else the default, else the first). False when none exist.
+  static Future<bool> ensureConnection({bool force = false}) async {
+    if (_resolved && !force) return conn.isNotEmpty;
+    _resolved = true;
+    conns = await connList();
+    if (conns.isEmpty) {
+      conn = '';
+      return false;
+    }
+    final saved = await Prefs.dbConn();
+    String pick = conns.first['id'] as String? ?? '${conns.first['id']}';
+    if (conns.any((c) => '${c['id']}' == 'default')) pick = 'default';
+    if (saved.isNotEmpty && conns.any((c) => '${c['id']}' == saved)) pick = saved;
+    conn = pick;
+    return true;
+  }
+
+  static Future<void> selectConn(String id) async {
+    conn = id;
+    await Prefs.saveDbConn(id);
+  }
+
+  static String get connName {
+    for (final c in conns) {
+      if ('${c['id']}' == conn) return '${c['name']}';
+    }
+    return 'MySQL';
+  }
+
+  static Future<String> connTest(Map<String, String> f) async => '${(await _call('conn_test', f))['version']}';
+  static Future<String> connSave(Map<String, String> f) async => '${(await _call('conn_save', f))['id']}';
+  static Future<void> connDelete(String id) async => _call('conn_delete', {'id': id});
 
   static List<Map<String, dynamic>> _list(dynamic v) =>
       (v as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();

@@ -45,6 +45,9 @@ class Prefs {
 
   static Future<void> clearSqlHistory() async => (await SharedPreferences.getInstance()).remove('sql_history');
 
+  static Future<String> dbConn() async => (await SharedPreferences.getInstance()).getString('db_conn') ?? '';
+  static Future<void> saveDbConn(String id) async => (await SharedPreferences.getInstance()).setString('db_conn', id);
+
   static Future<void> saveLogin(String server, String user) async {
     final p = await SharedPreferences.getInstance();
     await p.setString('server', server);
