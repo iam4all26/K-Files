@@ -66,7 +66,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text('Welcome back', style: TextStyle(color: Colors.white70, fontSize: 14)),
-                      Text(host, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
+                      Text(host, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
                       const SizedBox(height: 4),
                       Row(children: [
                         Icon(Icons.circle, size: 10, color: _online ? Colors.greenAccent : Colors.redAccent),
@@ -86,7 +86,7 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Card(
                   elevation: 0,
-                  color: const Color(0xFFF7F5FF),
+                  color: context.cardBg,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
@@ -96,9 +96,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         Row(children: [
                           const Icon(Icons.storage, color: kPurple),
                           const SizedBox(width: 10),
-                          const Text('Disk Usage', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                          const Text('Disk Usage', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
                           const Spacer(),
-                          if (frac != null) Text('${(frac * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w800)),
+                          if (frac != null) Text('${(frac * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w600)),
                         ]),
                         const SizedBox(height: 10),
                         LinearProgressIndicator(value: frac, minHeight: 8, borderRadius: BorderRadius.circular(8)),
@@ -107,7 +107,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           used == null
                               ? 'Not available'
                               : (limit != null && limit > 0 ? '${fmtBytes(used)} of ${fmtBytes(limit)} used' : '${fmtBytes(used)} used'),
-                          style: const TextStyle(color: Colors.black54),
+                          style: TextStyle(color: context.muted),
                         ),
                       ],
                     ),
@@ -121,13 +121,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: ListTile(
                     onTap: widget.onOpenFiles,
                     leading: const Icon(Icons.folder, color: kYellow, size: 34),
-                    title: const Text('File Manager', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                    title: const Text('File Manager', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
                     subtitle: const Text('Browse, upload, download, zip and edit', style: TextStyle(color: Colors.white70)),
                     trailing: const Icon(Icons.chevron_right, color: Colors.white),
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text('Other tools', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                const Text('Other tools', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
                 const SizedBox(height: 8),
                 const ComingSoonCard(icon: Icons.storage_outlined, title: 'Databases', subtitle: 'M-DB'),
                 const ComingSoonCard(icon: Icons.event_repeat_outlined, title: 'Cron Jobs', subtitle: 'M-Cron'),

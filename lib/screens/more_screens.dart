@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
+import '../core/storage.dart';
+import '../main.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'login_screen.dart';
@@ -56,6 +58,31 @@ class MoreScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _pickTheme(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Theme'),
+        children: [
+          for (final o in const [
+            [ThemeMode.system, 'System default'],
+            [ThemeMode.light, 'Light'],
+            [ThemeMode.dark, 'Dark'],
+          ])
+            ListTile(
+              title: Text(o[1] as String),
+              trailing: themeMode.value == o[0] ? Icon(Icons.check, color: ctx.accent) : null,
+              onTap: () {
+                themeMode.value = o[0] as ThemeMode;
+                Prefs.saveTheme(o[0] as ThemeMode);
+                Navigator.pop(ctx);
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -69,13 +96,23 @@ class MoreScreen extends StatelessWidget {
           ),
           const Divider(height: 1),
           ListTile(
+            leading: Icon(Icons.palette_outlined, color: context.accent),
+            title: const Text('Theme'),
+            subtitle: ValueListenableBuilder<ThemeMode>(
+              valueListenable: themeMode,
+              builder: (_, m, __) => Text(m == ThemeMode.dark ? 'Dark' : (m == ThemeMode.light ? 'Light' : 'System default')),
+            ),
+            onTap: () => _pickTheme(context),
+          ),
+          const Divider(height: 1),
+          ListTile(
             leading: const Icon(Icons.logout, color: kPurple),
             title: const Text('Sign out'),
             onTap: () => _logout(context),
           ),
           const Divider(height: 1),
-          const AboutListTile(
-            icon: Icon(Icons.info_outline, color: kPurple),
+          AboutListTile(
+            icon: Icon(Icons.info_outline, color: context.accent),
             applicationName: 'K-Files',
             applicationVersion: '1.0.0',
             applicationLegalese: 'Mobile client for the M-Files server control panel.',

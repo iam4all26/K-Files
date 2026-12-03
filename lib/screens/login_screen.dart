@@ -72,7 +72,6 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
       body: SingleChildScrollView(
         child: Column(
           children: [
@@ -95,9 +94,9 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Center(child: Text('Welcome Back', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800))),
+                  const Center(child: Text('Welcome Back', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600))),
                   const SizedBox(height: 4),
-                  const Center(child: Text('Sign in to your server', style: TextStyle(color: Colors.black54))),
+                  Center(child: Text('Sign in to your server', style: TextStyle(color: context.muted))),
                   const SizedBox(height: 22),
                   TextField(
                     controller: _server,
@@ -143,8 +142,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       width: double.infinity,
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(color: const Color(0xFFFDECEA), borderRadius: BorderRadius.circular(10)),
-                      child: Text(_error!, style: TextStyle(color: Colors.red.shade800)),
+                      decoration: BoxDecoration(color: context.isDark ? const Color(0xFF3B1D1D) : const Color(0xFFFDECEA), borderRadius: BorderRadius.circular(10)),
+                      child: Text(_error!, style: TextStyle(color: context.isDark ? Colors.red.shade200 : Colors.red.shade800)),
                     ),
                   SizedBox(
                     width: double.infinity,
@@ -154,14 +153,14 @@ class _LoginScreenState extends State<LoginScreen> {
                       icon: _busy
                           ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                           : const Icon(Icons.login),
-                      label: const Text('Sign In', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                      label: const Text('Sign In', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                     ),
                   ),
                   const SizedBox(height: 14),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: kPurpleSoft, borderRadius: BorderRadius.circular(10)),
+                    decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(10)),
                     child: const Row(
                       children: [
                         Icon(Icons.lock, size: 18, color: kPurple),

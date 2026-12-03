@@ -281,7 +281,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              title: const Text('Download complete', style: TextStyle(fontWeight: FontWeight.w800)),
+              title: const Text('Download complete', style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text('$name (${fmtBytes(size)})\nSaved in the app Downloads folder'),
             ),
             ListTile(
@@ -556,7 +556,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
                 ),
                 if (cats.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  const Text('Include these file types', style: TextStyle(fontWeight: FontWeight.w700)),
+                  const Text('Include these file types', style: TextStyle(fontWeight: FontWeight.w600)),
                   for (final e in cats.entries)
                     CheckboxListTile(
                       dense: true,
@@ -592,7 +592,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ListTile(title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: const Text('Archive')),
+                ListTile(title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.w600)), subtitle: const Text('Archive')),
                 ListTile(leading: const Icon(Icons.folder_open), title: const Text('Extract here'), onTap: () => Navigator.pop(ctx, 'here')),
                 ListTile(leading: const Icon(Icons.create_new_folder_outlined), title: const Text('Extract to a new folder'), onTap: () => Navigator.pop(ctx, 'folder')),
                 ListTile(leading: const Icon(Icons.drive_file_move_outline), title: const Text('Extract to...'), onTap: () => Navigator.pop(ctx, 'path')),
@@ -636,7 +636,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(flex: 2, child: Text(k, style: const TextStyle(color: Colors.black54))),
+            Expanded(flex: 2, child: Text(k, style: TextStyle(color: context.muted))),
             Expanded(flex: 3, child: SelectableText(v)),
           ],
         ),
@@ -772,7 +772,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
             children: [
               ListTile(
                 leading: FileBadge(e),
-                title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
+                title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Text(e.isDir ? fmtDate(e.mtime) : '${fmtBytes(e.size)}  -  ${fmtDate(e.mtime)}'),
               ),
               const Divider(height: 1),
@@ -782,7 +782,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
                   children: [
                     for (final a in acts)
                       ListTile(
-                        leading: Icon(a.icon, color: kPurple),
+                        leading: Icon(a.icon, color: context.accent),
                         title: Text(a.label),
                         onTap: () {
                           Navigator.pop(ctx);
@@ -807,10 +807,10 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const ListTile(title: Text('Sort by', style: TextStyle(fontWeight: FontWeight.w800))),
+              const ListTile(title: Text('Sort by', style: TextStyle(fontWeight: FontWeight.w600))),
               for (final o in const [['name', 'Name'], ['size', 'Size'], ['date', 'Date modified'], ['type', 'Type']])
                 ListTile(
-                  leading: Icon(_sortKey == o[0] ? Icons.radio_button_checked : Icons.radio_button_off, color: kPurple),
+                  leading: Icon(_sortKey == o[0] ? Icons.radio_button_checked : Icons.radio_button_off, color: context.accent),
                   title: Text(o[1]),
                   onTap: () {
                     setState(() => _sortKey = o[0]);
@@ -895,7 +895,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
       );
     }
     return AppBar(
-      title: const Row(children: [Icon(Icons.folder, color: kYellow), SizedBox(width: 8), Text('KFiles', style: TextStyle(fontWeight: FontWeight.w800))]),
+      title: const Row(children: [Icon(Icons.folder, color: kYellow), SizedBox(width: 8), Text('KFiles', style: TextStyle(fontWeight: FontWeight.w600))]),
       actions: [
         IconButton(tooltip: 'Search', icon: const Icon(Icons.search), onPressed: () => _openSearch(_searchCtl.text.trim())),
         PopupMenuButton<String>(
@@ -930,20 +930,46 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     );
   }
 
+  Widget _actionBtn(String label, IconData icon, VoidCallback onTap, {bool filled = false}) {
+    final child = Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 18),
+        const SizedBox(width: 6),
+        Flexible(child: Text(label, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14))),
+      ],
+    );
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+    const pad = EdgeInsets.symmetric(horizontal: 8);
+    return Expanded(
+      child: SizedBox(
+        height: 44,
+        child: filled
+            ? FilledButton(onPressed: onTap, style: FilledButton.styleFrom(foregroundColor: Colors.white, padding: pad, shape: shape), child: child)
+            : OutlinedButton(
+                onPressed: onTap,
+                style: OutlinedButton.styleFrom(foregroundColor: context.accent, side: BorderSide(color: context.accent), padding: pad, shape: shape),
+                child: child,
+              ),
+      ),
+    );
+  }
+
   Widget _breadcrumb() {
     final segs = pathSegments(cwd);
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
-          InkWell(onTap: () => _open('.'), child: const Padding(padding: EdgeInsets.all(6), child: Icon(Icons.home, color: kPurple))),
+          InkWell(onTap: () => _open('.'), child: Padding(padding: const EdgeInsets.all(6), child: Icon(Icons.home, color: context.accent))),
           for (var i = 0; i < segs.length; i++) ...[
-            const Icon(Icons.chevron_right, size: 18, color: Colors.black45),
+            Icon(Icons.chevron_right, size: 18, color: context.muted),
             InkWell(
               onTap: () => _open(segs.sublist(0, i + 1).join('/')),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                child: Text(segs[i], style: TextStyle(fontWeight: i == segs.length - 1 ? FontWeight.w800 : FontWeight.w500)),
+                child: Text(segs[i], style: TextStyle(fontWeight: i == segs.length - 1 ? FontWeight.w600 : FontWeight.w500)),
               ),
             ),
           ],
@@ -955,9 +981,9 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
   Widget _toolbar() {
     Widget b(IconData i, VoidCallback? f, {bool on = false}) => Expanded(
           child: IconButton(
-            icon: Icon(i, color: on ? kPurple : null),
+            icon: Icon(i, color: on ? context.accent : null),
             onPressed: f,
-            style: IconButton.styleFrom(backgroundColor: on ? kPurpleSoft : const Color(0xFFF4F2FB)),
+            style: IconButton.styleFrom(backgroundColor: on ? context.soft : context.soft2),
           ),
         );
     return Row(
@@ -979,9 +1005,9 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     final selected = _sel.contains(e.path);
     return ListTile(
       selected: selected,
-      selectedTileColor: kPurpleSoft,
+      selectedTileColor: context.soft,
       leading: FileBadge(e),
-      title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+      title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
       subtitle: Text(e.isDir ? fmtDate(e.mtime) : '${fmtBytes(e.size)}  -  ${fmtDate(e.mtime)}'),
       trailing: _sel.isNotEmpty
           ? Checkbox(value: selected, onChanged: (_) => _toggle(e))
@@ -1000,7 +1026,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         margin: const EdgeInsets.all(4),
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: selected ? kPurpleSoft : const Color(0xFFF7F5FF),
+          color: selected ? context.soft : context.cardBg,
           borderRadius: BorderRadius.circular(12),
           border: selected ? Border.all(color: kPurple, width: 2) : null,
         ),
@@ -1070,19 +1096,13 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
               padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
               child: Row(
                 children: [
-                  Expanded(child: FilledButton.icon(onPressed: _mkdir, icon: const Icon(Icons.add), label: const Text('New Folder'))),
+                  _actionBtn('New Folder', Icons.add, _mkdir, filled: true),
                   const SizedBox(width: 8),
-                  Expanded(child: FilledButton.tonalIcon(onPressed: _upload, icon: const Icon(Icons.upload), label: const Text('Upload'))),
+                  _actionBtn('Upload', Icons.upload, _upload),
                   const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.tonalIcon(
-                      onPressed: () => setState(() {
+                  _actionBtn('Select', Icons.check_circle_outline, () => setState(() {
                         if (_sel.isEmpty && _all.isNotEmpty) _sel.add(_view.first.path);
-                      }),
-                      icon: const Icon(Icons.check),
-                      label: const Text('Select'),
-                    ),
-                  ),
+                      })),
                 ],
               ),
             )
@@ -1110,12 +1130,12 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
           ),
           if (clip != null)
             Material(
-              color: kPurpleSoft,
+              color: context.soft,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(
                   children: [
-                    Icon(clip.op == 'copy' ? Icons.copy : Icons.content_cut, size: 18, color: kPurple),
+                    Icon(clip.op == 'copy' ? Icons.copy : Icons.content_cut, size: 18, color: context.accent),
                     const SizedBox(width: 8),
                     Expanded(child: Text('${clip.items.length} item(s) to ${clip.op == 'copy' ? 'copy' : 'move'}')),
                     TextButton(onPressed: _paste, child: const Text('Paste here')),

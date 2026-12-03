@@ -1,10 +1,26 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/api.dart';
 import '../core/models.dart';
+import '../editor/highlighter.dart';
 import '../ui/dialogs.dart';
+
+const Color _bg = Color(0xFF14121F);
+const Color _bar = Color(0xFF1C1930);
+const Color _fg = Color(0xFFE6E1F5);
+const Color _dim = Color(0xFF7A83A8);
+const Color _accent = Color(0xFFB9A2FF);
+
+class _Snap {
+  final String text;
+  final TextSelection sel;
+  const _Snap(this.text, this.sel);
+}
 
 class EditorScreen extends StatefulWidget {
   final FileEntry entry;
@@ -15,7 +31,14 @@ class EditorScreen extends StatefulWidget {
 }
 
 class _EditorScreenState extends State<EditorScreen> {
-  final TextEditingController _ctl = TextEditingController();
+  final CodeController _ctl = CodeController();
+  final FocusNode _focus = FocusNode();
+  final ScrollController _vScroll = ScrollController();
+  final ScrollController _hScroll = ScrollController();
+  final TextEditingController _findCtl = TextEditingController();
+  final TextEditingController _replCtl = TextEditingController();
+  final ValueNotifier<String> _cursor = ValueNotifier<String>('Ln 1, Col 1');
+
   bool _loading = true;
   bool _dirty = false;
   bool _saving = false;
@@ -23,40 +46,281 @@ class _EditorScreenState extends State<EditorScreen> {
   int _mtime = 0;
   double _font = 13;
 
+  // undo and redo
+  late _Snap _base;
+  final List<_Snap> _undo = [];
+  final List<_Snap> _redo = [];
+  Timer? _debounce;
+  bool _applying = false;
+
+  // layout metrics
+  int _lineCount = 1;
+  int _maxLen = 1;
+  String _gutter = '1';
+
+  // find and replace
+  bool _findOpen = false;
+  bool _replOpen = false;
+  bool _matchCase = false;
+  List<int> _matches = [];
+  int _matchIdx = -1;
+
   @override
   void initState() {
     super.initState();
     _mtime = widget.entry.mtime;
+    _ctl.lang = langForExt(widget.entry.ext);
+    _focus.addListener(() {
+      if (mounted) setState(() {});
+    });
     _load();
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _ctl.dispose();
+    _focus.dispose();
+    _vScroll.dispose();
+    _hScroll.dispose();
+    _findCtl.dispose();
+    _replCtl.dispose();
+    _cursor.dispose();
     super.dispose();
   }
+
+  TextStyle get _style => TextStyle(fontFamily: 'JetBrainsMono', fontSize: _font, height: 1.5, color: _fg);
+  double get _lineH => _font * 1.5;
 
   Future<void> _load() async {
     try {
       final bytes = await ApiClient.I.fetchBytes(widget.entry.path);
       final probe = bytes.length > 8000 ? bytes.sublist(0, 8000) : bytes;
       if (probe.contains(0)) {
-        if (mounted) setState(() { _loading = false; _error = 'This looks like a binary file, so it cannot be edited as text.'; });
+        if (mounted) {
+          setState(() {
+            _loading = false;
+            _error = 'This looks like a binary file, so it cannot be edited as text.';
+          });
+        }
         return;
       }
-      final text = utf8.decode(bytes, allowMalformed: true);
-      if (!mounted) return;
-      setState(() {
-        _ctl.text = text;
-        _loading = false;
-      });
-      _ctl.addListener(() {
-        if (!_dirty && mounted) setState(() => _dirty = true);
-      });
+      final text = utf8.decode(bytes, allowMalformed: true).replaceAll('\r\n', '\n');
+      _ctl.text = text;
+      _ctl.selection = const TextSelection.collapsed(offset: 0);
+      _base = _Snap(text, _ctl.selection);
+      _metrics();
+      _ctl.addListener(_onChanged);
+      if (mounted) setState(() => _loading = false);
     } catch (e) {
-      if (mounted) setState(() { _loading = false; _error = e is ApiException ? e.message : 'Could not open the file.'; });
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = e is ApiException ? e.message : 'Could not open the file.';
+        });
+      }
     }
   }
+
+  void _metrics() {
+    final t = _ctl.text;
+    var lines = 1;
+    var maxLen = 0;
+    var cur = 0;
+    for (var i = 0; i < t.length; i++) {
+      if (t.codeUnitAt(i) == 10) {
+        lines++;
+        if (cur > maxLen) maxLen = cur;
+        cur = 0;
+      } else {
+        cur++;
+      }
+    }
+    if (cur > maxLen) maxLen = cur;
+    if (lines != _lineCount || _gutter.isEmpty) {
+      _gutter = List<String>.generate(lines, (i) => '${i + 1}').join('\n');
+    }
+    _lineCount = lines;
+    _maxLen = math.max(1, maxLen);
+  }
+
+  void _updateCursor() {
+    final off = _ctl.selection.isValid ? _ctl.selection.baseOffset.clamp(0, _ctl.text.length) : 0;
+    final before = _ctl.text.substring(0, off);
+    final nl = before.lastIndexOf('\n');
+    var line = 1;
+    for (var i = 0; i < before.length; i++) {
+      if (before.codeUnitAt(i) == 10) line++;
+    }
+    _cursor.value = 'Ln $line, Col ${off - nl}';
+  }
+
+  void _onChanged() {
+    if (_applying) return;
+    if (_ctl.text != _base.text) {
+      if (!_dirty) setState(() => _dirty = true);
+      _metrics();
+      _debounce?.cancel();
+      _debounce = Timer(const Duration(milliseconds: 500), _commit);
+      if (_findOpen) _recount(keepIndex: true);
+      setState(() {});
+    }
+    _updateCursor();
+  }
+
+  void _commit() {
+    if (_ctl.text == _base.text) return;
+    _undo.add(_base);
+    final cap = _ctl.text.length > 100000 ? 20 : 200;
+    if (_undo.length > cap) _undo.removeAt(0);
+    _redo.clear();
+    _base = _Snap(_ctl.text, _ctl.selection);
+    if (mounted) setState(() {});
+  }
+
+  void _apply(_Snap s) {
+    _applying = true;
+    _ctl.value = TextEditingValue(text: s.text, selection: s.sel);
+    _applying = false;
+    _base = s;
+    _metrics();
+    _updateCursor();
+    setState(() => _dirty = true);
+  }
+
+  void _doUndo() {
+    _debounce?.cancel();
+    _commit();
+    if (_undo.isEmpty) return;
+    _redo.add(_Snap(_ctl.text, _ctl.selection));
+    _apply(_undo.removeLast());
+  }
+
+  void _doRedo() {
+    _debounce?.cancel();
+    _commit();
+    if (_redo.isEmpty) return;
+    _undo.add(_Snap(_ctl.text, _ctl.selection));
+    _apply(_redo.removeLast());
+  }
+
+  void _insert(String s) {
+    final v = _ctl.value;
+    final sel = v.selection.isValid ? v.selection : TextSelection.collapsed(offset: v.text.length);
+    final t = v.text.replaceRange(sel.start, sel.end, s);
+    _ctl.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: sel.start + s.length));
+    _focus.requestFocus();
+  }
+
+  // ------------------------------------------------------------- scrolling
+
+  void _scrollToOffset(int offset) {
+    final text = _ctl.text;
+    final off = offset.clamp(0, text.length);
+    var line = 0;
+    for (var i = 0; i < off; i++) {
+      if (text.codeUnitAt(i) == 10) line++;
+    }
+    if (!_vScroll.hasClients) return;
+    final target = math.max(0.0, line * _lineH - _vScroll.position.viewportDimension / 3);
+    _vScroll.animateTo(math.min(target, _vScroll.position.maxScrollExtent), duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+  }
+
+  Future<void> _gotoLine() async {
+    final v = await promptText(context, 'Go to line', label: 'Line number (1 to $_lineCount)', action: 'Go');
+    final n = int.tryParse(v ?? '');
+    if (n == null) return;
+    final line = n.clamp(1, _lineCount);
+    var off = 0;
+    var cur = 1;
+    final t = _ctl.text;
+    while (cur < line) {
+      final i = t.indexOf('\n', off);
+      if (i < 0) break;
+      off = i + 1;
+      cur++;
+    }
+    _ctl.selection = TextSelection.collapsed(offset: off);
+    _focus.requestFocus();
+    _scrollToOffset(off);
+  }
+
+  // ------------------------------------------------------- find and replace
+
+  void _recount({bool keepIndex = false}) {
+    final q = _findCtl.text;
+    final res = <int>[];
+    if (q.isNotEmpty) {
+      final hay = _matchCase ? _ctl.text : _ctl.text.toLowerCase();
+      final needle = _matchCase ? q : q.toLowerCase();
+      var i = hay.indexOf(needle);
+      while (i >= 0 && res.length < 5000) {
+        res.add(i);
+        i = hay.indexOf(needle, i + math.max(1, needle.length));
+      }
+    }
+    _matches = res;
+    if (!keepIndex || _matchIdx >= res.length) _matchIdx = res.isEmpty ? -1 : 0;
+  }
+
+  void _selectMatch(int idx) {
+    if (_matches.isEmpty) return;
+    _matchIdx = (idx % _matches.length + _matches.length) % _matches.length;
+    final start = _matches[_matchIdx];
+    _ctl.selection = TextSelection(baseOffset: start, extentOffset: start + _findCtl.text.length);
+    _focus.requestFocus();
+    _scrollToOffset(start);
+    setState(() {});
+  }
+
+  void _findNext(int dir) {
+    if (_matches.isEmpty) {
+      _recount();
+    }
+    if (_matches.isEmpty) {
+      setState(() {});
+      return;
+    }
+    final from = _ctl.selection.isValid ? _ctl.selection.start : 0;
+    int idx;
+    if (dir > 0) {
+      idx = _matches.indexWhere((m) => m > from || (m == from && _ctl.selection.isCollapsed));
+      if (idx < 0) idx = 0;
+    } else {
+      idx = _matches.lastIndexWhere((m) => m < from);
+      if (idx < 0) idx = _matches.length - 1;
+    }
+    _selectMatch(idx);
+  }
+
+  void _replaceOne() {
+    final q = _findCtl.text;
+    if (q.isEmpty) return;
+    final sel = _ctl.selection;
+    final picked = sel.isValid && !sel.isCollapsed ? _ctl.text.substring(sel.start, sel.end) : '';
+    final same = _matchCase ? picked == q : picked.toLowerCase() == q.toLowerCase();
+    if (same) {
+      final t = _ctl.text.replaceRange(sel.start, sel.end, _replCtl.text);
+      _ctl.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: sel.start + _replCtl.text.length));
+      _recount();
+    }
+    _findNext(1);
+  }
+
+  void _replaceAll() {
+    final q = _findCtl.text;
+    if (q.isEmpty) return;
+    _recount();
+    final n = _matches.length;
+    if (n == 0) return;
+    final re = RegExp(RegExp.escape(q), caseSensitive: _matchCase);
+    final t = _ctl.text.replaceAll(re, _replCtl.text.replaceAll(r'$', r'$'));
+    _ctl.value = TextEditingValue(text: t, selection: const TextSelection.collapsed(offset: 0));
+    _recount();
+    if (mounted) toast(context, 'Replaced $n occurrence(s)');
+  }
+
+  // ---------------------------------------------------------------- save
 
   Future<void> _save({bool force = false}) async {
     if (_saving) return;
@@ -92,25 +356,226 @@ class _EditorScreenState extends State<EditorScreen> {
       final r = await ApiClient.I.lint(widget.entry.path);
       if (!mounted) return;
       if (r['available'] != true) {
-        toast(context, 'Syntax check is not available on this server.');
-      } else {
-        await showDialog<void>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: Text(r['ok'] == true ? 'No syntax errors' : 'Syntax problem'),
-            content: SingleChildScrollView(child: Text('${r['message'] ?? ''}')),
-            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
-          ),
-        );
+        toast(context, 'Syntax check is not available on this server. Save the file first.');
+        return;
       }
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(r['ok'] == true ? 'No syntax errors' : 'Syntax problem'),
+          content: SingleChildScrollView(child: Text('${r['message'] ?? ''}')),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+        ),
+      );
     } catch (e) {
       if (mounted) await showError(context, e);
     }
   }
 
+  // ------------------------------------------------------------------ UI
+
+  Widget _tool(IconData icon, String label, VoidCallback? onTap, {bool on = false}) {
+    final enabled = onTap != null;
+    final c = !enabled ? _dim.withOpacity(0.5) : (on ? _accent : _fg);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(children: [
+          Icon(icon, size: 18, color: c),
+          if (label.isNotEmpty) ...[const SizedBox(width: 6), Text(label, style: TextStyle(color: c, fontSize: 13, fontWeight: FontWeight.w500))],
+        ]),
+      ),
+    );
+  }
+
+  Widget _field(TextEditingController c, String hint, {ValueChanged<String>? onChanged, ValueChanged<String>? onSubmit}) {
+    return SizedBox(
+      height: 38,
+      child: TextField(
+        controller: c,
+        onChanged: onChanged,
+        onSubmitted: onSubmit,
+        autocorrect: false,
+        enableSuggestions: false,
+        style: const TextStyle(color: _fg, fontSize: 14),
+        cursorColor: _accent,
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(color: _dim),
+          filled: true,
+          fillColor: _bg,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
+        ),
+      ),
+    );
+  }
+
+  Widget _findBar() {
+    final count = _findCtl.text.isEmpty ? '' : (_matches.isEmpty ? 'No match' : '${_matchIdx + 1} of ${_matches.length}');
+    return Container(
+      color: _bar,
+      padding: const EdgeInsets.fromLTRB(10, 0, 4, 8),
+      child: Column(
+        children: [
+          Row(children: [
+            Expanded(
+              child: _field(_findCtl, 'Find', onChanged: (_) {
+                _recount();
+                setState(() {});
+                if (_matches.isNotEmpty) _selectMatch(0);
+              }, onSubmit: (_) => _findNext(1)),
+            ),
+            const SizedBox(width: 6),
+            Text(count, style: const TextStyle(color: _dim, fontSize: 12)),
+            _tool(Icons.keyboard_arrow_up, '', () => _findNext(-1)),
+            _tool(Icons.keyboard_arrow_down, '', () => _findNext(1)),
+            _tool(Icons.text_fields, '', () {
+              setState(() => _matchCase = !_matchCase);
+              _recount();
+            }, on: _matchCase),
+            _tool(Icons.close, '', () => setState(() {
+                  _findOpen = false;
+                  _replOpen = false;
+                })),
+          ]),
+          if (_replOpen) ...[
+            const SizedBox(height: 6),
+            Row(children: [
+              Expanded(child: _field(_replCtl, 'Replace with')),
+              const SizedBox(width: 6),
+              TextButton(onPressed: _replaceOne, child: const Text('Replace')),
+              TextButton(onPressed: _replaceAll, child: const Text('All')),
+            ]),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _symbolBar() {
+    const syms = ['Tab', '{', '}', '(', ')', '[', ']', '<', '>', ';', ':', '"', "'", '=', r'$', '/', r'\', '?', '!', '&', '|', '-', '_', '#'];
+    return Container(
+      height: 40,
+      color: _bar,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          for (final s in syms)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _insert(s == 'Tab' ? '    ' : s),
+              child: Container(
+                alignment: Alignment.center,
+                constraints: const BoxConstraints(minWidth: 44),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Text(s, style: const TextStyle(color: _fg, fontSize: 16, fontFamily: 'JetBrainsMono')),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statusBar() {
+    return Container(
+      color: _bar,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            PopupMenuButton<String>(
+              color: const Color(0xFF241F3A),
+              tooltip: 'Language',
+              onSelected: (id) => setState(() => _ctl.setLang(kLangs[id]!)),
+              itemBuilder: (_) => [
+                for (final l in kLangs.values) PopupMenuItem(value: l.id, child: Text(l.label, style: const TextStyle(color: _fg))),
+              ],
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: _bg, borderRadius: BorderRadius.circular(8)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(_ctl.lang.label, style: const TextStyle(color: _fg, fontSize: 12)),
+                  const Icon(Icons.arrow_drop_down, color: _dim, size: 18),
+                ]),
+              ),
+            ),
+            const Spacer(),
+            ValueListenableBuilder<String>(
+              valueListenable: _cursor,
+              builder: (_, v, __) => Text(v, style: const TextStyle(color: _dim, fontSize: 12)),
+            ),
+            const SizedBox(width: 14),
+            const Text('Spaces: 4', style: TextStyle(color: _dim, fontSize: 12)),
+            const SizedBox(width: 14),
+            const Text('UTF-8', style: TextStyle(color: _dim, fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _editor() {
+    return LayoutBuilder(builder: (context, box) {
+      final tp = TextPainter(text: TextSpan(text: 'M', style: _style), textDirection: TextDirection.ltr)..layout();
+      final cw = tp.width;
+      final digits = '$_lineCount'.length;
+      final gutterW = math.max(2, digits) * cw + 22;
+      final contentW = math.max(box.maxWidth - gutterW, (_maxLen + 6) * cw);
+      return Container(
+        color: _bg,
+        child: SingleChildScrollView(
+          controller: _vScroll,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: gutterW,
+                  padding: const EdgeInsets.only(right: 10),
+                  child: Text(_gutter, textAlign: TextAlign.right, style: _style.copyWith(color: _dim)),
+                ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    controller: _hScroll,
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                      width: contentW,
+                      child: TextField(
+                        controller: _ctl,
+                        focusNode: _focus,
+                        maxLines: null,
+                        keyboardType: TextInputType.multiline,
+                        textAlignVertical: TextAlignVertical.top,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
+                        inputFormatters: [AutoIndentFormatter()],
+                        style: _style,
+                        cursorColor: _accent,
+                        scrollPhysics: const NeverScrollableScrollPhysics(),
+                        decoration: const InputDecoration(isCollapsed: true, border: InputBorder.none, contentPadding: EdgeInsets.zero),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final isPhp = widget.entry.ext.toLowerCase() == 'php';
+    final ready = !_loading && _error == null;
     return PopScope(
       canPop: !_dirty,
       onPopInvokedWithResult: (didPop, _) async {
@@ -120,24 +585,30 @@ class _EditorScreenState extends State<EditorScreen> {
         if (leave && context.mounted) Navigator.of(context).pop();
       },
       child: Scaffold(
+        backgroundColor: _bg,
         appBar: AppBar(
-          title: Text('${widget.entry.name}${_dirty ? ' *' : ''}', overflow: TextOverflow.ellipsis),
+          titleSpacing: 0,
+          title: Text('${widget.entry.path}${_dirty ? ' *' : ''}', style: const TextStyle(fontSize: 15), overflow: TextOverflow.ellipsis),
           actions: [
-            IconButton(
-              tooltip: 'Save',
-              onPressed: (_dirty && !_saving && _error == null) ? _save : null,
-              icon: _saving
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Icon(Icons.save_outlined),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF3B1AA8), padding: const EdgeInsets.symmetric(horizontal: 12)),
+                onPressed: (_dirty && !_saving && ready) ? _save : null,
+                icon: _saving
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.save_outlined, size: 18),
+                label: const Text('Save'),
+              ),
             ),
             PopupMenuButton<String>(
               onSelected: (v) {
                 if (v == 'lint') _lint();
-                if (v == 'plus') setState(() => _font = (_font + 1).clamp(9.0, 24.0).toDouble());
-                if (v == 'minus') setState(() => _font = (_font - 1).clamp(9.0, 24.0).toDouble());
+                if (v == 'plus') setState(() => _font = math.min(24.0, _font + 1));
+                if (v == 'minus') setState(() => _font = math.max(9.0, _font - 1));
               },
               itemBuilder: (_) => [
-                if (isPhp) const PopupMenuItem(value: 'lint', child: Text('Check syntax')),
+                if (isPhp) const PopupMenuItem(value: 'lint', child: Text('Check syntax (saved file)')),
                 const PopupMenuItem(value: 'plus', child: Text('Larger text')),
                 const PopupMenuItem(value: 'minus', child: Text('Smaller text')),
               ],
@@ -147,20 +618,35 @@ class _EditorScreenState extends State<EditorScreen> {
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
-                ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!)))
-                : Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: TextField(
-                      controller: _ctl,
-                      maxLines: null,
-                      expands: true,
-                      keyboardType: TextInputType.multiline,
-                      textAlignVertical: TextAlignVertical.top,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      style: TextStyle(fontFamily: 'monospace', fontSize: _font, height: 1.35),
-                      decoration: const InputDecoration(border: InputBorder.none),
-                    ),
+                ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, style: const TextStyle(color: _fg))))
+                : Column(
+                    children: [
+                      Container(
+                        color: _bar,
+                        height: 42,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          children: [
+                            _tool(Icons.undo, '', _undo.isEmpty && _ctl.text == _base.text ? null : _doUndo),
+                            _tool(Icons.redo, '', _redo.isEmpty ? null : _doRedo),
+                            _tool(Icons.search, 'Find', () => setState(() {
+                                  _findOpen = true;
+                                  _recount();
+                                }), on: _findOpen),
+                            _tool(Icons.find_replace, 'Replace', () => setState(() {
+                                  _findOpen = true;
+                                  _replOpen = true;
+                                  _recount();
+                                }), on: _replOpen),
+                            _tool(Icons.format_list_numbered, 'Go to Line', _gotoLine),
+                          ],
+                        ),
+                      ),
+                      if (_findOpen) _findBar(),
+                      Expanded(child: _editor()),
+                      if (_focus.hasFocus) _symbolBar(),
+                      _statusBar(),
+                    ],
                   ),
       ),
     );

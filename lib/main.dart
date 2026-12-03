@@ -1,17 +1,22 @@
 import 'package:flutter/material.dart';
 
 import 'core/api.dart';
+import 'core/storage.dart';
 import 'screens/login_screen.dart';
 import 'screens/splash_screen.dart';
 import 'ui/theme.dart';
 
 final GlobalKey<NavigatorState> navKey = GlobalKey<NavigatorState>();
+final ValueNotifier<ThemeMode> themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
 bool _leavingToLogin = false;
 
 void resetAuthGuard() => _leavingToLogin = false;
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    themeMode.value = await Prefs.theme();
+  } catch (_) {}
   ApiClient.I.onAuthLost = () {
     if (_leavingToLogin) return;
     _leavingToLogin = true;
@@ -28,12 +33,17 @@ class KFilesApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'K-Files',
-      navigatorKey: navKey,
-      debugShowCheckedModeBanner: false,
-      theme: buildTheme(),
-      home: const SplashScreen(),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: themeMode,
+      builder: (_, mode, __) => MaterialApp(
+        title: 'K-Files',
+        navigatorKey: navKey,
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(Brightness.light),
+        darkTheme: buildTheme(Brightness.dark),
+        themeMode: mode,
+        home: const SplashScreen(),
+      ),
     );
   }
 }

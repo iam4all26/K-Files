@@ -1,11 +1,21 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class Prefs {
   static Future<String> get server async => (await SharedPreferences.getInstance()).getString('server') ?? '';
   static Future<String> get user async => (await SharedPreferences.getInstance()).getString('user') ?? '';
+  static Future<ThemeMode> theme() async {
+    final v = (await SharedPreferences.getInstance()).getString('theme') ?? 'system';
+    return v == 'dark' ? ThemeMode.dark : (v == 'light' ? ThemeMode.light : ThemeMode.system);
+  }
+
+  static Future<void> saveTheme(ThemeMode m) async {
+    await (await SharedPreferences.getInstance()).setString('theme', m == ThemeMode.dark ? 'dark' : (m == ThemeMode.light ? 'light' : 'system'));
+  }
+
   static Future<void> saveLogin(String server, String user) async {
     final p = await SharedPreferences.getInstance();
     await p.setString('server', server);

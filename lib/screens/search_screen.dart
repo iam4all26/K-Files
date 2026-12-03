@@ -103,7 +103,7 @@ class _SearchScreenState extends State<SearchScreen> {
           if (_searched)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-              child: Align(alignment: Alignment.centerLeft, child: Text('${list.length} result(s)', style: const TextStyle(fontWeight: FontWeight.w700))),
+              child: Align(alignment: Alignment.centerLeft, child: Text('${list.length} result(s)', style: const TextStyle(fontWeight: FontWeight.w600))),
             ),
           Expanded(
             child: _loading
