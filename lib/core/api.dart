@@ -450,6 +450,56 @@ class ApiClient {
     }
   }
 
+  /// Sends one chunk of a resumable upload (the server appends at [offset] for the same [uid]).
+  Future<void> uploadChunk({
+    required String dir,
+    required String name,
+    required String uid,
+    required int offset,
+    required int total,
+    required bool last,
+    required Uint8List bytes,
+    bool overwrite = false,
+    CancelToken? cancel,
+  }) async {
+    for (var attempt = 0;; attempt++) {
+      String? retryMsg;
+      try {
+        final form = FormData.fromMap({
+          'action': 'upload',
+          'path': dir,
+          'name': name,
+          'uid': uid,
+          'offset': '$offset',
+          'total': '$total',
+          'last': last ? '1' : '0',
+          'overwrite': overwrite ? '1' : '0',
+          'chunk': MultipartFile.fromBytes(bytes, filename: 'chunk.bin'),
+        });
+        final r = await dio.post('actions.php',
+            data: form, options: Options(responseType: ResponseType.plain, headers: {'X-CSRF-Token': csrf}), cancelToken: cancel);
+        final sc = r.statusCode ?? 0;
+        if (sc == 401 || (sc >= 300 && sc < 400)) {
+          onAuthLost?.call();
+          throw ApiException('Session expired. Please sign in again.', auth: true);
+        }
+        if (sc == 419) {
+          await _refreshToken();
+          retryMsg = 'Security token expired.';
+        } else {
+          final j = _json(r.data);
+          if (j['status'] != 1) throw ApiException(_errs(j) ?? 'Upload failed (HTTP $sc).');
+          return;
+        }
+      } on DioException catch (e) {
+        if (CancelToken.isCancel(e)) rethrow;
+        retryMsg = _netMsg(e);
+      }
+      if (attempt >= 2) throw ApiException(retryMsg ?? 'Upload failed.');
+      await Future<void>.delayed(Duration(seconds: 2 * (attempt + 1)));
+    }
+  }
+
   Future<void> downloadTo(
     String savePath, {
     String? file,

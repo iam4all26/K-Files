@@ -9,10 +9,13 @@ import '../core/api.dart';
 import '../core/filetypes.dart';
 import '../core/models.dart';
 import '../core/storage.dart';
+import '../core/upload_manager.dart';
 import '../ui/dialogs.dart';
 import '../ui/folder_picker.dart';
 import '../ui/theme.dart';
+import '../ui/upload_panel.dart';
 import '../ui/widgets.dart';
+import 'archive_preview_screen.dart';
 import 'editor_screen.dart';
 import 'search_screen.dart';
 import 'viewer_screen.dart';
@@ -60,6 +63,31 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     super.initState();
     _loadView();
     _restoreFolder();
+    _seenTick = UploadManager.I.doneTick;
+    UploadManager.I.addListener(_onUploads);
+  }
+
+  int _seenTick = 0;
+  bool _refreshQueued = false;
+
+  void _onUploads() {
+    final m = UploadManager.I;
+    if (m.doneTick == _seenTick) return;
+    _seenTick = m.doneTick;
+    if (normPath(m.lastDoneDir) == normPath(cwd) && !_refreshQueued && mounted) {
+      _refreshQueued = true;
+      Future<void>.delayed(const Duration(milliseconds: 800), () {
+        _refreshQueued = false;
+        if (mounted) _refresh();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    UploadManager.I.removeListener(_onUploads);
+    _searchCtl.dispose();
+    super.dispose();
   }
 
   Future<void> _loadView() async {
@@ -378,27 +406,13 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
   Future<void> _upload() => _guard(() async {
         final res = await FilePicker.platform.pickFiles(allowMultiple: true);
         if (res == null) return;
-        final files = res.files.where((f) => f.path != null).toList();
+        final files = res.files
+            .where((f) => f.path != null)
+            .map((f) => (path: f.path!, name: f.name, size: f.size))
+            .toList();
         if (files.isEmpty) return;
-        final n = await runWithProgress<int>(context, 'Uploading', (c) async {
-          var done = 0;
-          for (var i = 0; i < files.length; i++) {
-            final f = files[i];
-            await ApiClient.I.upload(
-              cwd,
-              File(f.path!),
-              name: f.name,
-              cancel: c.token,
-              onProgress: (v, l) => c.update(v == null ? null : (i + v) / files.length, '${i + 1} of ${files.length}: ${f.name}'),
-            );
-            done++;
-          }
-          return done;
-        });
-        if (mounted) {
-          toast(context, n == null ? 'Upload cancelled' : 'Uploaded $n file(s)');
-          await _refresh();
-        }
+        UploadManager.I.enqueue(cwd, files);
+        if (mounted) toast(context, 'Added ${files.length} file(s) to the upload queue');
       });
 
   // ------------------------------------------------------- simple actions
@@ -637,6 +651,11 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     );
   }
 
+  Future<void> _previewArchive(FileEntry e) async {
+    final r = await Navigator.push<bool>(context, MaterialPageRoute<bool>(builder: (_) => ArchivePreviewScreen(entry: e)));
+    if (r == true && mounted) await _extractFlow(e);
+  }
+
   Future<void> _extractFlow(FileEntry e) => _guard(() async {
         final choice = await showModalBottomSheet<String>(
           context: context,
@@ -645,6 +664,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
               mainAxisSize: MainAxisSize.min,
               children: [
                 ListTile(title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.w600)), subtitle: const Text('Archive')),
+                ListTile(leading: const Icon(Icons.list_alt), title: const Text('Preview contents'), onTap: () => Navigator.pop(ctx, 'preview')),
                 ListTile(leading: const Icon(Icons.folder_open), title: const Text('Extract here'), onTap: () => Navigator.pop(ctx, 'here')),
                 ListTile(leading: const Icon(Icons.create_new_folder_outlined), title: const Text('Extract to a new folder'), onTap: () => Navigator.pop(ctx, 'folder')),
                 ListTile(leading: const Icon(Icons.drive_file_move_outline), title: const Text('Extract to...'), onTap: () => Navigator.pop(ctx, 'path')),
@@ -654,6 +674,10 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
           ),
         );
         if (choice == null) return;
+        if (choice == 'preview') {
+          await _previewArchive(e);
+          return;
+        }
         if (choice == 'download') {
           await _download([e]);
           return;
@@ -799,6 +823,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     } else {
       acts.add(_Act(Icons.open_in_new, 'Open', () => _openEntry(e)));
       if (!e.isDir && isTextEntry(e)) acts.add(_Act(Icons.edit_outlined, 'Edit', () => _edit(e)));
+      if (!e.isDir && e.extractable) acts.add(_Act(Icons.list_alt, 'Preview contents', () => _previewArchive(e)));
       if (!e.isDir && e.extractable) acts.add(_Act(Icons.unarchive_outlined, 'Extract', () => _extractFlow(e)));
       acts.addAll([
         _Act(Icons.download, 'Download', () => _download([e])),
@@ -1189,6 +1214,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
               decoration: const InputDecoration(hintText: 'Search files and folders...', prefixIcon: Icon(Icons.search)),
             ),
           ),
+          const UploadPanel(),
           if (clip != null)
             Material(
               color: context.soft,
