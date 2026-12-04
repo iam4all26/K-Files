@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../core/api.dart';
 import '../core/filetypes.dart';
 import '../core/models.dart';
+import '../core/public_save.dart';
 import '../core/storage.dart';
 import '../core/upload_manager.dart';
 import '../ui/dialogs.dart';
@@ -17,6 +18,7 @@ import '../ui/upload_panel.dart';
 import '../ui/widgets.dart';
 import 'archive_preview_screen.dart';
 import 'editor_screen.dart';
+import 'media_player_screen.dart';
 import 'search_screen.dart';
 import 'viewer_screen.dart';
 
@@ -279,11 +281,30 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
       await _edit(e);
       return;
     }
+    if (isVideoEntry(e) || isAudioEntry(e)) {
+      await _play(e);
+      return;
+    }
     if (e.extractable) {
       await _extractFlow(e);
       return;
     }
     await _download([e], open: true);
+  }
+
+  Future<void> _play(FileEntry e) async {
+    final r = await Navigator.push<String>(context, MaterialPageRoute<String>(builder: (_) => MediaPlayerScreen(entry: e)));
+    if (r == 'download' && mounted) await _download([e], open: true);
+  }
+
+  Future<void> _copyToPublic(String path) async {
+    try {
+      final r = await PublicSave.save(path, path.split('/').last);
+      if (!mounted) return;
+      toast(context, r == null ? 'The media save add-on is not part of this build.' : 'Saved a copy in $r');
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    }
   }
 
   Future<void> _edit(FileEntry e) async {
@@ -335,6 +356,8 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
           return;
         }
         if (!mounted) return;
+        if (await Prefs.publicDownload()) await _copyToPublic(target);
+        if (!mounted) return;
         if (open) {
           await _openLocal(target);
         } else {
@@ -378,6 +401,14 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
               onTap: () {
                 Navigator.pop(ctx);
                 Share.shareXFiles([XFile(path)]);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.download_for_offline_outlined),
+              title: const Text('Save a copy in Downloads'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _copyToPublic(path);
               },
             ),
             if (size <= 50 * 1024 * 1024)
@@ -823,6 +854,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     } else {
       acts.add(_Act(Icons.open_in_new, 'Open', () => _openEntry(e)));
       if (!e.isDir && isTextEntry(e)) acts.add(_Act(Icons.edit_outlined, 'Edit', () => _edit(e)));
+      if (!e.isDir && (isVideoEntry(e) || isAudioEntry(e))) acts.add(_Act(Icons.play_circle_outline, 'Play', () => _play(e)));
       if (!e.isDir && e.extractable) acts.add(_Act(Icons.list_alt, 'Preview contents', () => _previewArchive(e)));
       if (!e.isDir && e.extractable) acts.add(_Act(Icons.unarchive_outlined, 'Extract', () => _extractFlow(e)));
       acts.addAll([

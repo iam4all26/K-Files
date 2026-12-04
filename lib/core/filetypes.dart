@@ -10,6 +10,12 @@ const _textNames = {'license', 'readme', 'makefile', 'dockerfile', 'error_log'};
 
 bool isImageEntry(FileEntry e) => !e.isDir && _imageExts.contains(e.ext.toLowerCase());
 
+const _videoExts = {'mp4', 'm4v', 'mkv', 'webm', '3gp', 'mov', 'ts'};
+const _audioExts = {'mp3', 'm4a', 'aac', 'wav', 'ogg', 'oga', 'flac', 'opus', 'amr'};
+
+bool isVideoEntry(FileEntry e) => !e.isDir && _videoExts.contains(e.ext.toLowerCase());
+bool isAudioEntry(FileEntry e) => !e.isDir && _audioExts.contains(e.ext.toLowerCase());
+
 bool isTextEntry(FileEntry e) {
   if (e.isDir) return false;
   final x = e.ext.toLowerCase();

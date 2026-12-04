@@ -35,6 +35,16 @@ class ApiClient {
   Map<String, dynamic> lastStats = {};
   void Function()? onAuthLost;
 
+  String get userAgent => _ua;
+
+  /// Cookie header for players that fetch files by themselves (they must send the same session and browser id).
+  Future<String> cookieHeader() async {
+    final jar = _jar;
+    if (jar == null) return '';
+    final cookies = await jar.loadForRequest(Uri.parse('$base/'));
+    return cookies.map((c) => '${c.name}=${c.value}').join('; ');
+  }
+
   Dio get dio {
     final d = _dio;
     if (d == null) throw ApiException('Not connected to a server.');

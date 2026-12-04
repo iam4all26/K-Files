@@ -7,6 +7,7 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'db/database_manager_screen.dart';
 import 'login_screen.dart';
+import 'settings_screen.dart';
 
 class ToolsScreen extends StatelessWidget {
   const ToolsScreen({super.key});
@@ -109,6 +110,13 @@ class MoreScreen extends StatelessWidget {
               builder: (_, m, __) => Text(m == ThemeMode.dark ? 'Dark' : (m == ThemeMode.light ? 'Light' : 'System default')),
             ),
             onTap: () => _pickTheme(context),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: Icon(Icons.settings_outlined, color: context.accent),
+            title: const Text('Settings'),
+            subtitle: const Text('Downloads, theme'),
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
           ),
           const Divider(height: 1),
           ListTile(
