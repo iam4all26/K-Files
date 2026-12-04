@@ -1,0 +1,19 @@
+name: kfiles_media_save
+description: Copies a file into the public Downloads folder (Android 10 and newer) for K-Files.
+version: 0.0.1
+publish_to: 'none'
+
+environment:
+  sdk: ^3.3.0
+  flutter: '>=3.19.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.kfiles.mediasave
+        pluginClass: MediaSavePlugin
