@@ -6,6 +6,8 @@ import '../../core/models.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/theme.dart';
 import 'db_widgets.dart';
+import 'export_screen.dart';
+import 'import_screen.dart';
 import 'sql_editor_screen.dart';
 import 'table_screen.dart';
 
@@ -87,7 +89,16 @@ class _TablesScreenState extends State<TablesScreen> {
             icon: const Icon(Icons.terminal),
             onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SqlEditorScreen(db: widget.db))),
           ),
-          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: _load),
+          IconButton(
+            tooltip: 'Export',
+            icon: const Icon(Icons.file_download_outlined),
+            onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ExportScreen(db: widget.db))),
+          ),
+          IconButton(
+            tooltip: 'Import',
+            icon: const Icon(Icons.file_upload_outlined),
+            onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ImportScreen(db: widget.db))).then((_) => _load()),
+          ),
         ],
       ),
       body: _loading

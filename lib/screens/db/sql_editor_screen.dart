@@ -5,6 +5,7 @@ import '../../core/db_api.dart';
 import '../../core/storage.dart';
 import '../../editor/highlighter.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/download_actions.dart';
 import '../../ui/theme.dart';
 import 'db_widgets.dart';
 
@@ -97,6 +98,35 @@ class _SqlEditorPaneState extends State<SqlEditorPane> with AutomaticKeepAliveCl
       if (mounted) setState(() => _error = e is ApiException ? e.message : '$e');
     } finally {
       if (mounted) setState(() => _running = false);
+    }
+  }
+
+  Future<void> _exportResult(String format) async {
+    var sql = _ctl.text;
+    final sel = _ctl.selection;
+    if (sel.isValid && !sel.isCollapsed) sql = sql.substring(sel.start, sel.end);
+    sql = sql.trim();
+    if (sql.isEmpty) {
+      toast(context, 'Write a SELECT query first.');
+      return;
+    }
+    if (_db.isEmpty) {
+      toast(context, 'Choose a database first.');
+      return;
+    }
+    try {
+      final dir = await downloadDir();
+      final target = await uniqueLocalPath(dir, 'query_${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$format');
+      if (!mounted) return;
+      final ok = await runWithProgress<bool>(context, 'Exporting result', (c) async {
+        c.update(null, 'Running query...');
+        await DbApi.exportQuery(target, db: _db, sql: sql, format: format, onProgress: c.update, cancel: c.token);
+        return true;
+      });
+      if (ok != true) return;
+      if (mounted) await showSavedFileSheet(context, target, title: 'Export complete');
+    } catch (e) {
+      if (mounted) await showError(context, e);
     }
   }
 
@@ -215,6 +245,16 @@ class _SqlEditorPaneState extends State<SqlEditorPane> with AutomaticKeepAliveCl
               ),
             ),
             IconButton(tooltip: 'History', icon: const Icon(Icons.history), onPressed: _history),
+            PopupMenuButton<String>(
+              tooltip: 'Export result',
+              icon: const Icon(Icons.file_download_outlined),
+              onSelected: _exportResult,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'csv', child: Text('Export result as CSV')),
+                PopupMenuItem(value: 'json', child: Text('Export result as JSON')),
+                PopupMenuItem(value: 'txt', child: Text('Export result as text')),
+              ],
+            ),
           ]),
         ),
         Container(

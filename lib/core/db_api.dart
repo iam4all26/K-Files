@@ -1,6 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 
 import 'api.dart';
+import 'models.dart';
 import 'storage.dart';
 
 /// Client for sql_actions.php (the M-DB backend). Uses the same session and security token as the file manager.
@@ -113,4 +119,147 @@ class DbApi {
   static Future<void> userPassword(String user, String host, String password) async =>
       _call('user_password', {'user': user, 'host': host, 'password': password, 'hashed': '1'});
   static Future<void> userDelete(String user, String host) async => _call('user_delete', {'user': user, 'host': host});
+
+  // ------------------------------------------------------------ export
+
+  static String _uid() {
+    final r = Random.secure();
+    return List.generate(24, (_) => r.nextInt(16).toRadixString(16)).join();
+  }
+
+  static Map<String, dynamic> _withConn(Map<String, dynamic> f) => <String, dynamic>{if (conn.isNotEmpty) 'conn': conn, ...f};
+
+  /// The server answers a failed export with JSON (HTTP 200). Turn that into an error and remove the file.
+  static Future<void> _throwIfJsonError(String path) async {
+    final f = File(path);
+    if (!await f.exists()) return;
+    if (await f.length() > 4096) return;
+    final text = await f.readAsString().catchError((_) => '');
+    if (text.trimLeft().startsWith('{') && text.contains('"status"')) {
+      try {
+        final j = jsonDecode(text);
+        if (j is Map && j['status'] != 1) {
+          await f.delete();
+          throw ApiException('${j['error'] ?? 'Export failed.'}');
+        }
+      } on FormatException {
+        return;
+      }
+    }
+  }
+
+  static Future<void> _downloadPost(String savePath, Map<String, dynamic> data, ProgressFn? onProgress, CancelToken? cancel) async {
+    if (!_resolved) await ensureConnection();
+    try {
+      await ApiClient.I.dio.download(
+        'sql_actions.php',
+        savePath,
+        data: _withConn(data),
+        cancelToken: cancel,
+        options: Options(
+          method: 'POST',
+          contentType: Headers.formUrlEncodedContentType,
+          headers: {'X-CSRF-Token': ApiClient.I.csrf},
+          validateStatus: (s) => s == 200,
+          receiveTimeout: const Duration(minutes: 30),
+        ),
+        onReceiveProgress: (rec, tot) => onProgress?.call(null, 'Received ${fmtBytes(rec)}'),
+      );
+    } on DioException catch (e) {
+      if (CancelToken.isCancel(e)) rethrow;
+      final sc = e.response?.statusCode;
+      if (sc != null && sc >= 300 && sc < 400) {
+        ApiClient.I.onAuthLost?.call();
+        throw ApiException('Session expired. Please sign in again.', auth: true);
+      }
+      throw ApiException('Export failed (${sc ?? 'network error'}).');
+    }
+    await _throwIfJsonError(savePath);
+  }
+
+  static Future<void> exportTables(String savePath,
+      {required String db, required List<String> tables, required Map<String, dynamic> opts, ProgressFn? onProgress, CancelToken? cancel}) =>
+      _downloadPost(savePath, {'action': 'export', 'db': db, 'tables': jsonEncode(tables), 'opts': jsonEncode(opts)}, onProgress, cancel);
+
+  /// format is csv, json or txt.
+  static Future<void> exportQuery(String savePath,
+      {required String db, required String sql, required String format, ProgressFn? onProgress, CancelToken? cancel}) =>
+      _downloadPost(savePath, {'action': 'export_query', 'db': db, 'sql': sql, 'format': format}, onProgress, cancel);
+
+  // ------------------------------------------------------------ import
+
+  static String newUploadId() => _uid();
+
+  static Future<void> importUpload(File f, String uid,
+      {required ProgressFn onProgress, CancelToken? cancel}) async {
+    if (!_resolved) await ensureConnection();
+    final total = await f.length();
+    final name = f.uri.pathSegments.last;
+    final chunk = ApiClient.I.chunkSize;
+    final raf = await f.open();
+    try {
+      var offset = 0;
+      while (true) {
+        final want = min(chunk, total - offset);
+        final Uint8List bytes = want > 0 ? await raf.read(want) : Uint8List(0);
+        final last = offset + bytes.length >= total;
+        for (var attempt = 0;; attempt++) {
+          String? retryMsg;
+          try {
+            final form = FormData.fromMap({
+              ..._withConn({'action': 'import_chunk'}),
+              'uid': uid,
+              'name': name,
+              'offset': '$offset',
+              'total': '$total',
+              'last': last ? '1' : '0',
+              'chunk': MultipartFile.fromBytes(bytes, filename: 'chunk.bin'),
+            });
+            final r = await ApiClient.I.dio.post('sql_actions.php',
+                data: form,
+                options: Options(responseType: ResponseType.plain, headers: {'X-CSRF-Token': ApiClient.I.csrf}),
+                cancelToken: cancel);
+            final sc = r.statusCode ?? 0;
+            if (sc == 401 || (sc >= 300 && sc < 400)) {
+              ApiClient.I.onAuthLost?.call();
+              throw ApiException('Session expired. Please sign in again.', auth: true);
+            }
+            Map<String, dynamic> j = {};
+            try {
+              final v = jsonDecode('${r.data}');
+              if (v is Map) j = Map<String, dynamic>.from(v);
+            } catch (_) {}
+            if (j['status'] == 1) break;
+            if (sc == 419) {
+              retryMsg = 'Security token expired.';
+            } else {
+              throw ApiException(j.isEmpty ? 'Upload failed (HTTP $sc).' : '${(j['errors'] as List?)?.join('\n') ?? j['error'] ?? 'Upload failed.'}');
+            }
+          } on DioException catch (e) {
+            if (CancelToken.isCancel(e)) rethrow;
+            retryMsg = 'Network error during upload.';
+          }
+          if (attempt >= 2) throw ApiException(retryMsg ?? 'Upload failed.');
+          await Future<void>.delayed(Duration(seconds: 2 * (attempt + 1)));
+        }
+        offset += bytes.length;
+        onProgress(total == 0 ? 1.0 : offset / total, 'Uploading $name');
+        if (last) break;
+      }
+    } finally {
+      await raf.close();
+    }
+  }
+
+  /// One import step (about 18 seconds of work). Returns the raw reply: status 1 with done/offset/executed, or status 0 with error.
+  static Future<Map<String, dynamic>> importRun(String db, String uid, int offset, bool cont, String delim) async {
+    if (!_resolved) await ensureConnection();
+    return ApiClient.I.post('import_run', _withConn({'db': db, 'uid': uid, 'offset': '$offset', 'delim': delim, 'cont': cont ? '1' : '0'}), 0, 'sql_actions.php');
+  }
+
+  static Future<void> importDiscard(String uid) async {
+    try {
+      await _call('import_discard', {'uid': uid});
+    } catch (_) {}
+  }
 }

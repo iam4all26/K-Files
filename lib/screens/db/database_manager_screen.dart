@@ -7,6 +7,8 @@ import '../../ui/dialogs.dart';
 import '../../ui/theme.dart';
 import 'connection_dialogs.dart';
 import 'db_widgets.dart';
+import 'export_screen.dart';
+import 'import_screen.dart';
 import 'mysql_users_screen.dart';
 import 'sql_editor_screen.dart';
 import 'tables_screen.dart';
@@ -202,12 +204,16 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
                                 final name = '${d['name']}';
                                 if (v == 'open') _open(name);
                                 if (v == 'sql') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SqlEditorScreen(db: name)));
+                                if (v == 'export') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ExportScreen(db: name)));
+                                if (v == 'import') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ImportScreen(db: name))).then((_) => _load());
                                 if (v == 'rename') _rename(name);
                                 if (v == 'drop') _drop(name);
                               },
                               itemBuilder: (_) => const [
                                 PopupMenuItem(value: 'open', child: Text('Open')),
                                 PopupMenuItem(value: 'sql', child: Text('SQL editor')),
+                                PopupMenuItem(value: 'export', child: Text('Export')),
+                                PopupMenuItem(value: 'import', child: Text('Import')),
                                 PopupMenuItem(value: 'rename', child: Text('Rename')),
                                 PopupMenuItem(value: 'drop', child: Text('Delete')),
                               ],
