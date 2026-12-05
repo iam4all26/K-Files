@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import 'core/api.dart';
+import 'core/app_lock.dart';
 import 'core/storage.dart';
+import 'screens/lock_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/splash_screen.dart';
 import 'ui/theme.dart';
@@ -16,6 +18,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     themeMode.value = await Prefs.theme();
+  } catch (_) {}
+  try {
+    await AppLock.I.load();
   } catch (_) {}
   ApiClient.I.onAuthLost = () {
     if (_leavingToLogin) return;
@@ -42,6 +47,7 @@ class KFilesApp extends StatelessWidget {
         theme: buildTheme(Brightness.light),
         darkTheme: buildTheme(Brightness.dark),
         themeMode: mode,
+        builder: (context, child) => AppLockGate(child: child ?? const SizedBox.shrink()),
         home: const SplashScreen(),
       ),
     );

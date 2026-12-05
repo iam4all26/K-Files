@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_lock.dart';
 import '../core/storage.dart';
 import '../main.dart';
+import '../ui/dialogs.dart';
 import '../ui/theme.dart';
+import 'pin_flow_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -14,13 +17,77 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _public = false;
   bool _loaded = false;
+  bool _bioAvailable = false;
 
   @override
   void initState() {
     super.initState();
+    AppLock.I.biometricAvailable().then((v) {
+      if (mounted) setState(() => _bioAvailable = v);
+    });
     Prefs.publicDownload().then((v) {
       if (mounted) setState(() { _public = v; _loaded = true; });
     });
+  }
+
+  Future<void> _toggleLock(bool on) async {
+    if (on) {
+      final ok = await Navigator.push<bool>(context, MaterialPageRoute<bool>(builder: (_) => const PinFlowScreen(mode: PinFlowMode.create, title: 'Set app lock')));
+      if (ok == true && mounted) toast(context, 'App lock is on');
+    } else {
+      final ok = await Navigator.push<bool>(context, MaterialPageRoute<bool>(builder: (_) => const PinFlowScreen(mode: PinFlowMode.verify, title: 'Turn off app lock')));
+      if (ok == true) {
+        await AppLock.I.disable();
+        if (mounted) toast(context, 'App lock is off');
+      }
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _changePin() async {
+    final ok = await Navigator.push<bool>(context, MaterialPageRoute<bool>(builder: (_) => const PinFlowScreen(mode: PinFlowMode.verify, title: 'Change PIN')));
+    if (ok != true || !mounted) return;
+    final saved = await Navigator.push<bool>(context, MaterialPageRoute<bool>(builder: (_) => const PinFlowScreen(mode: PinFlowMode.create, title: 'New PIN')));
+    if (saved == true && mounted) toast(context, 'PIN changed');
+  }
+
+  Future<void> _toggleBio(bool on) async {
+    if (on) {
+      final ok = await AppLock.I.authenticateBiometric('Confirm your fingerprint to turn this on');
+      if (!ok) {
+        if (mounted) toast(context, 'Fingerprint was not confirmed.');
+        return;
+      }
+    }
+    await AppLock.I.setBiometric(on);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _pickTimeout() async {
+    const opts = [[0, 'Immediately'], [30, 'After 30 seconds'], [60, 'After 1 minute'], [300, 'After 5 minutes']];
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Lock the app'),
+        children: [
+          for (final o in opts)
+            ListTile(
+              title: Text(o[1] as String),
+              trailing: AppLock.I.timeoutSeconds == o[0] ? Icon(Icons.check, color: ctx.accent) : null,
+              onTap: () async {
+                await AppLock.I.setTimeout(o[0] as int);
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+            ),
+        ],
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  String get _timeoutLabel {
+    final s = AppLock.I.timeoutSeconds;
+    return s == 0 ? 'Immediately' : (s < 60 ? 'After $s seconds' : 'After ${s ~/ 60} minute${s >= 120 ? 's' : ''}');
   }
 
   Future<void> _pickTheme() async {
@@ -62,6 +129,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
             subtitle: Text(mode == ThemeMode.dark ? 'Dark' : (mode == ThemeMode.light ? 'Light' : 'System default')),
             onTap: _pickTheme,
           ),
+          const Divider(height: 1),
+          SwitchListTile(
+            secondary: Icon(Icons.lock_outline, color: context.accent),
+            title: const Text('App lock'),
+            subtitle: const Text('Ask for a 4-digit PIN when the app opens'),
+            value: AppLock.I.enabled,
+            onChanged: _toggleLock,
+          ),
+          if (AppLock.I.enabled) ...[
+            ListTile(
+              contentPadding: const EdgeInsets.only(left: 72, right: 16),
+              title: const Text('Change PIN'),
+              onTap: _changePin,
+            ),
+            SwitchListTile(
+              contentPadding: const EdgeInsets.only(left: 72, right: 16),
+              title: const Text('Unlock with fingerprint'),
+              subtitle: Text(_bioAvailable ? 'The PIN still works too' : 'No fingerprint is set up on this phone'),
+              value: AppLock.I.biometric,
+              onChanged: _bioAvailable ? _toggleBio : null,
+            ),
+            ListTile(
+              contentPadding: const EdgeInsets.only(left: 72, right: 16),
+              title: const Text('Lock the app'),
+              subtitle: Text(_timeoutLabel),
+              onTap: _pickTimeout,
+            ),
+          ],
           const Divider(height: 1),
           SwitchListTile(
             secondary: Icon(Icons.download_for_offline_outlined, color: context.accent),
