@@ -405,6 +405,24 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
 
   Future<void> _download(List<FileEntry> items, {bool open = false}) => _guard(() async {
         final single = items.length == 1 && !items.first.isDir;
+        var skipCats = <String>[];
+        var zipMode = 'fast';
+        if (!single) {
+          // Folders and several items download as one zip. Ask about media types and compression first, like the web panel.
+          final scan = await runWithProgress<Map<String, dynamic>>(context, 'Checking files', (c) async {
+            c.update(null, 'Counting files...');
+            return ApiClient.I.zipScan(_paths(items), cwd, 'download.zip', keep: false);
+          });
+          if (scan == null || !mounted) return;
+          final rawCats = scan['cats'];
+          final hasCats = rawCats is Map && rawCats.values.any((v) => v is Map && ((v['files'] as num?) ?? 0) > 0);
+          if (hasCats) {
+            final opts = await _zipOptions(scan, title: 'Download as zip', action: 'Download');
+            if (opts == null) return;
+            skipCats = opts.skip;
+            zipMode = opts.mode;
+          }
+        }
         final dir = await downloadDir();
         final stamp = DateTime.now().millisecondsSinceEpoch ~/ 1000;
         final fname = single ? items.first.name : (items.length == 1 ? '${items.first.name}.zip' : 'k-files-$stamp.zip');
@@ -415,6 +433,8 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
             target,
             file: single ? items.first.path : null,
             items: single ? null : _paths(items),
+            skip: skipCats.join(','),
+            mode: zipMode,
             onProgress: c.update,
             cancel: c.token,
           );
@@ -741,7 +761,8 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         await _refresh();
       });
 
-  Future<({List<String> skip, String mode})?> _zipOptions(Map<String, dynamic> scan) {
+  /// Asks which kinds of files to leave out and how much to compress. Used for Compress and for downloading folders as a zip.
+  Future<({List<String> skip, String mode})?> _zipOptions(Map<String, dynamic> scan, {String title = 'Zip options', String action = 'Create zip'}) {
     final cats = <String, Map<String, dynamic>>{};
     final raw = scan['cats'];
     if (raw is Map) {
@@ -750,57 +771,75 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
       });
     }
     final include = <String, bool>{for (final k in cats.keys) k: true};
+    final totalFiles = ((scan['files'] as num?) ?? 0).toInt();
+    final totalBytes = (scan['bytes'] as num?) ?? 0;
     String mode = 'fast';
-    String cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+    const names = {'image': 'Images', 'video': 'Videos', 'audio': 'Audio files', 'archive': 'Archives (zip, rar, 7z...)'};
+    String label(String s) => names[s] ?? (s.isEmpty ? s : s[0].toUpperCase() + s.substring(1));
     return showDialog<({List<String> skip, String mode})>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          title: const Text('Zip options'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('${scan['files']} files, ${scan['dirs']} folders, ${fmtBytes((scan['bytes'] as num?) ?? 0)}'),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  value: mode,
-                  decoration: const InputDecoration(labelText: 'Compression'),
-                  items: const [
-                    DropdownMenuItem(value: 'fast', child: Text('Fast (recommended)')),
-                    DropdownMenuItem(value: 'small', child: Text('Smallest file')),
-                    DropdownMenuItem(value: 'store', child: Text('No compression')),
-                  ],
-                  onChanged: (v) => setS(() => mode = v ?? 'fast'),
-                ),
-                if (cats.isNotEmpty) ...[
+        builder: (ctx, setS) {
+          var exFiles = 0;
+          num exBytes = 0;
+          for (final e in cats.entries) {
+            if (include[e.key] == false) {
+              exFiles += ((e.value['files'] as num?) ?? 0).toInt();
+              exBytes += (e.value['bytes'] as num?) ?? 0;
+            }
+          }
+          final left = totalFiles - exFiles;
+          return AlertDialog(
+            title: Text(title),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${scan['dirs'] ?? 0} folders. Will include $left of $totalFiles files (${fmtBytes(totalBytes - exBytes)})'),
                   const SizedBox(height: 12),
-                  const Text('Include these file types', style: TextStyle(fontWeight: FontWeight.w600)),
-                  for (final e in cats.entries)
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      value: include[e.key],
-                      onChanged: (v) => setS(() => include[e.key] = v ?? true),
-                      title: Text(cap(e.key)),
-                      subtitle: Text('${e.value['files']} files, ${fmtBytes((e.value['bytes'] as num?) ?? 0)}'),
+                  DropdownButtonFormField<String>(
+                    value: mode,
+                    decoration: const InputDecoration(labelText: 'Compression'),
+                    items: const [
+                      DropdownMenuItem(value: 'fast', child: Text('Fast (recommended)')),
+                      DropdownMenuItem(value: 'small', child: Text('Smallest file')),
+                      DropdownMenuItem(value: 'store', child: Text('No compression')),
+                    ],
+                    onChanged: (v) => setS(() => mode = v ?? 'fast'),
+                  ),
+                  if (cats.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    const Text('Include these file types', style: TextStyle(fontWeight: FontWeight.w600)),
+                    for (final e in cats.entries)
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: include[e.key],
+                        onChanged: (v) => setS(() => include[e.key] = v ?? true),
+                        title: Text(label(e.key)),
+                        subtitle: Text('${e.value['files']} files, ${fmtBytes((e.value['bytes'] as num?) ?? 0)}'),
+                      ),
+                  ],
+                  if (left <= 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text('Every file is of a type you left out.', style: TextStyle(color: Colors.red.shade400, fontSize: 12)),
                     ),
                 ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () => Navigator.pop(
-                ctx,
-                (skip: include.entries.where((e) => !e.value).map((e) => e.key).toList(), mode: mode),
               ),
-              child: const Text('Create zip'),
             ),
-          ],
-        ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: left <= 0
+                    ? null
+                    : () => Navigator.pop(ctx, (skip: include.entries.where((e) => !e.value).map((e) => e.key).toList(), mode: mode)),
+                child: Text(action),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

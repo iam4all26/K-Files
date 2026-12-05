@@ -324,8 +324,9 @@ class ApiClient {
 
   // ------------------------------------------------------------------ zip
 
-  Future<Map<String, dynamic>> zipScan(List<String> items, String dir, String name) async =>
-      _ok(await post('zip_scan', {'items': _arr(items), 'path': dir, 'name': name, 'keep': '1'}));
+  /// keep false only counts files and media types (used before a zip download); nothing is created on the server.
+  Future<Map<String, dynamic>> zipScan(List<String> items, String dir, String name, {bool keep = true}) async =>
+      _ok(await post('zip_scan', {'items': _arr(items), 'path': dir, 'name': name, 'keep': keep ? '1' : '0'}));
 
   Future<void> zipCancel(String job) async {
     try {
