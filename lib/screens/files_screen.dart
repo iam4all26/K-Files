@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../core/api.dart';
 import '../core/filetypes.dart';
+import '../core/locks.dart';
 import '../core/models.dart';
 import '../core/public_save.dart';
 import '../core/storage.dart';
@@ -18,6 +19,7 @@ import '../ui/upload_panel.dart';
 import '../ui/widgets.dart';
 import 'archive_preview_screen.dart';
 import 'editor_screen.dart';
+import 'extract_summary_screen.dart';
 import 'media_player_screen.dart';
 import 'search_screen.dart';
 import 'viewer_screen.dart';
@@ -58,6 +60,9 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
   String _sortKey = 'name';
   bool _asc = true;
   _Clip? _clip;
+  final ScrollController _scroll = ScrollController();
+  final Map<String, double> _offsets = {};
+  bool _refreshing = false;
   final TextEditingController _searchCtl = TextEditingController();
 
   @override
@@ -65,6 +70,9 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     super.initState();
     _loadView();
     _restoreFolder();
+    FolderLocks.I.load().then((_) {
+      if (mounted) setState(() {});
+    });
     _seenTick = UploadManager.I.doneTick;
     UploadManager.I.addListener(_onUploads);
   }
@@ -89,6 +97,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
   void dispose() {
     UploadManager.I.removeListener(_onUploads);
     _searchCtl.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -143,11 +152,16 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
 
   // ------------------------------------------------------------ navigation
 
-  Future<bool> _load(String path) async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  /// [silent] reloads the same folder without replacing the list with a spinner, so the scroll position stays.
+  Future<bool> _load(String path, {bool silent = false}) async {
+    if (silent) {
+      setState(() => _refreshing = true);
+    } else {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final r = await ApiClient.I.list(path, hidden: _hidden);
       if (!mounted) return false;
@@ -156,20 +170,38 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         _all = r.entries;
         _sel.clear();
         _loading = false;
+        _refreshing = false;
+        _error = null;
       });
       Prefs.saveLastFolder(ApiClient.I.base, cwd);
+      if (!silent) {
+        final target = _offsets[cwd] ?? 0.0;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!_scroll.hasClients) return;
+          final max = _scroll.position.maxScrollExtent;
+          _scroll.jumpTo(target > max ? max : target);
+        });
+      }
       return true;
     } catch (e) {
       if (!mounted) return false;
+      final msg = e is ApiException ? e.message : 'Could not load this folder.';
       setState(() {
         _loading = false;
-        _error = e is ApiException ? e.message : 'Could not load this folder.';
+        _refreshing = false;
+        if (!silent) _error = msg;
       });
+      if (silent) toast(context, msg);
       return false;
     }
   }
 
+  void _rememberOffset() {
+    if (_scroll.hasClients) _offsets[cwd] = _scroll.offset;
+  }
+
   Future<void> _open(String path) async {
+    _rememberOffset();
     final prev = cwd;
     final ok = await _load(path);
     if (ok && prev != cwd) {
@@ -178,10 +210,11 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     }
   }
 
-  Future<void> _refresh() => _load(cwd);
+  Future<void> _refresh() => _load(cwd, silent: true);
 
   Future<void> _goBack() async {
     if (_back.isEmpty) return;
+    _rememberOffset();
     final p = _back.removeLast();
     _fwd.add(cwd);
     await _load(p);
@@ -189,6 +222,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
 
   Future<void> _goFwd() async {
     if (_fwd.isEmpty) return;
+    _rememberOffset();
     final p = _fwd.removeLast();
     _back.add(cwd);
     await _load(p);
@@ -480,7 +514,52 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         await _refresh();
       });
 
+  /// True (after telling the person) when any item is, or contains, a locked folder.
+  Future<bool> _blockedByLock(List<FileEntry> items, String what) async {
+    for (final it in items) {
+      final l = FolderLocks.I.blockedBy(it.path);
+      if (l == null) continue;
+      final direct = normPath(l) == normPath(it.path);
+      final label = l.split('/').last;
+      if (!mounted) return true;
+      final unlock = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Row(children: [Icon(Icons.lock, color: ctx.accent), const SizedBox(width: 8), const Text('Folder is locked')]),
+          content: Text(direct
+              ? '"${it.name}" is locked, so it cannot be $what. Unlock it first.'
+              : '"${it.name}" contains the locked folder "$label", so it cannot be $what. Unlock "$label" first.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('OK')),
+            if (direct) FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Unlock')),
+          ],
+        ),
+      );
+      if (unlock == true) {
+        await FolderLocks.I.unlock(l);
+        if (mounted) {
+          setState(() {});
+          toast(context, '"${it.name}" is unlocked. You can try again.');
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _toggleLock(FileEntry e) async {
+    if (FolderLocks.I.isLocked(e.path)) {
+      await FolderLocks.I.unlock(e.path);
+      if (mounted) toast(context, '"${e.name}" is unlocked');
+    } else {
+      await FolderLocks.I.lock(e.path);
+      if (mounted) toast(context, '"${e.name}" is locked');
+    }
+    if (mounted) setState(() {});
+  }
+
   Future<void> _rename(FileEntry e) => _guard(() async {
+        if (await _blockedByLock([e], 'renamed')) return;
         final n = await promptText(context, 'Rename', label: 'New name', initial: e.name, action: 'Rename');
         if (n == null || n.isEmpty || n == e.name) return;
         await ApiClient.I.rename(e.path, n);
@@ -488,6 +567,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
       });
 
   Future<void> _trashItems(List<FileEntry> items) => _guard(() async {
+        if (await _blockedByLock(items, 'moved to the trash')) return;
         final ok = await confirmDialog(
           context,
           'Move to trash',
@@ -505,6 +585,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
       });
 
   Future<void> _deleteForever(List<FileEntry> items) => _guard(() async {
+        if (await _blockedByLock(items, 'deleted')) return;
         final ok = await confirmDialog(context, 'Delete forever',
             'This cannot be undone. Delete ${items.length == 1 ? '"${items.first.name}"' : '${items.length} items'} permanently?',
             action: 'Delete', danger: true);
@@ -523,7 +604,9 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
 
   // ------------------------------------------------------- copy / move
 
-  void _setClip(String op, List<FileEntry> items) {
+  Future<void> _setClip(String op, List<FileEntry> items) async {
+    if (op == 'move' && await _blockedByLock(items, 'moved')) return;
+    if (!mounted) return;
     setState(() {
       _clip = _Clip(op, _paths(items));
       _sel.clear();
@@ -576,6 +659,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
   }
 
   Future<void> _transferPick(String op, List<FileEntry> items) => _guard(() async {
+        if (op == 'move' && await _blockedByLock(items, 'moved')) return;
         final dest = await pickFolder(context, start: cwd, title: op == 'copy' ? 'Copy to' : 'Move to');
         if (dest == null) return;
         await _transferTo(op, _paths(items), dest);
@@ -721,6 +805,25 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
           dest = d;
         }
         if (!mounted) return;
+        Map<String, dynamic>? plan;
+        try {
+          plan = await runWithProgress<Map<String, dynamic>>(context, 'Checking archive', (c) async {
+            c.update(null, e.name);
+            return ApiClient.I.archivePlan(e.path, choice, dest);
+          });
+        } catch (_) {
+          plan = null; // the server has no archive_plan yet: extract anyway, with a shorter summary
+        }
+        if (!mounted) return;
+        final willReplace = (plan?['replace'] as List?) ?? const [];
+        if (willReplace.isNotEmpty) {
+          final names = willReplace.take(8).map((x) => '- ${(x as Map)['name']}').join('\n');
+          final more = willReplace.length > 8 ? '\n...and ${willReplace.length - 8} more' : '';
+          final go = await confirmDialog(context, '${willReplace.length} file(s) will be replaced',
+              'Files with the same names already exist in the destination:\n\n$names$more',
+              action: 'Extract and replace', danger: true);
+          if (!go) return;
+        }
         final r = await runWithProgress<Map<String, dynamic>>(
           context,
           'Extracting',
@@ -729,11 +832,15 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         if (!mounted) return;
         if (r == null) {
           toast(context, 'Cancelled');
-        } else {
-          final skipped = (r['skipped'] as num?) ?? 0;
-          toast(context, 'Extracted ${r['count'] ?? ''} file(s)${skipped > 0 ? ', skipped $skipped unsafe entries' : ''}');
+          return;
         }
         await _refresh();
+        if (!mounted) return;
+        final openDest = await Navigator.push<String>(
+          context,
+          MaterialPageRoute<String>(builder: (_) => ExtractSummaryScreen(archiveName: e.name, result: r, plan: plan)),
+        );
+        if (openDest != null && mounted) await _open(openDest);
       });
 
   // ---------------------------------------------------- info / permissions
@@ -865,6 +972,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         _Act(Icons.file_copy_outlined, 'Copy to...', () => _transferPick('copy', [e])),
         _Act(Icons.drive_file_move_outline, 'Move to...', () => _transferPick('move', [e])),
         _Act(Icons.archive_outlined, 'Compress to zip', () => _compress([e])),
+        if (e.isDir) _Act(FolderLocks.I.isLocked(e.path) ? Icons.lock_open : Icons.lock_outline, FolderLocks.I.isLocked(e.path) ? 'Unlock folder' : 'Lock folder', () => _toggleLock(e)),
         _Act(Icons.lock_outline, 'Permissions', () => _chmod([e])),
         _Act(Icons.info_outline, 'Properties', () => _info([e])),
         _Act(Icons.delete_outline, 'Move to trash', () => _trashItems([e])),
@@ -1124,7 +1232,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
       selectedTileColor: context.soft,
       dense: _density == 0,
       visualDensity: _density == 0 ? VisualDensity.compact : VisualDensity.standard,
-      leading: FileBadge(e, size: const [30.0, 40.0, 54.0][_density]),
+      leading: FileBadge(e, size: const [30.0, 40.0, 54.0][_density], locked: e.isDir && FolderLocks.I.isLocked(e.path)),
       title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: const [13.0, 15.0, 17.0][_density])),
       subtitle: Text(e.isDir ? fmtDate(e.mtime) : '${fmtBytes(e.size)}  -  ${fmtDate(e.mtime)}', style: TextStyle(fontSize: const [11.0, 13.0, 14.0][_density])),
       trailing: _sel.isNotEmpty
@@ -1151,7 +1259,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            FileBadge(e, size: const [34.0, 48.0, 72.0][_density]),
+            FileBadge(e, size: const [34.0, 48.0, 72.0][_density], locked: e.isDir && FolderLocks.I.isLocked(e.path)),
             const SizedBox(height: 6),
             Text(e.name, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: const [11.0, 12.0, 14.0][_density])),
           ],
@@ -1185,12 +1293,16 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
           ? ListView(children: const [SizedBox(height: 120), Center(child: Text('This folder is empty'))])
           : _grid
               ? GridView.builder(
+                  controller: _scroll,
+                  physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.all(8),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: const [5, 3, 2][_density], childAspectRatio: const [0.85, 0.95, 1.1][_density]),
                   itemCount: v.length,
                   itemBuilder: (_, i) => _cell(v[i]),
                 )
               : ListView.separated(
+                  controller: _scroll,
+                  physics: const AlwaysScrollableScrollPhysics(),
                   itemCount: v.length,
                   separatorBuilder: (_, __) => const Divider(height: 1),
                   itemBuilder: (_, i) => _row(v[i]),
@@ -1209,6 +1321,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         children: [
           Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: _breadcrumb()),
           Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: _toolbar()),
+          if (_refreshing) const LinearProgressIndicator(minHeight: 2),
           if (!trash)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),

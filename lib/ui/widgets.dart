@@ -36,7 +36,8 @@ const Map<String, String> _iconFor = {
 class FileBadge extends StatelessWidget {
   final FileEntry entry;
   final double size;
-  const FileBadge(this.entry, {super.key, this.size = 40});
+  final bool locked;
+  const FileBadge(this.entry, {super.key, this.size = 40, this.locked = false});
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +45,23 @@ class FileBadge extends StatelessWidget {
       return SizedBox(
         width: size,
         height: size,
-        child: Icon(entry.link ? Icons.drive_file_move : Icons.folder, color: kYellow, size: size * 0.95),
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            Icon(entry.link ? Icons.drive_file_move : Icons.folder, color: kYellow, size: size * 0.95),
+            if (locked)
+              Positioned(
+                right: -size * 0.04,
+                bottom: size * 0.02,
+                child: Container(
+                  padding: EdgeInsets.all(size * 0.06),
+                  decoration: const BoxDecoration(color: Color(0xFF5B21D6), shape: BoxShape.circle),
+                  child: Icon(Icons.lock, size: size * 0.3, color: Colors.white),
+                ),
+              ),
+          ],
+        ),
       );
     }
     final name = _iconFor[entry.ext.toLowerCase()];

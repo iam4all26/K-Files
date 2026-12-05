@@ -316,6 +316,10 @@ class ApiClient {
     throw ApiException(_errs(j) ?? 'The file could not be saved.');
   }
 
+  /// Needs the updated actions.php on the server. Lists what an extraction would create and replace.
+  Future<Map<String, dynamic>> archivePlan(String path, String mode, String dest) async =>
+      _ok(await post('archive_plan', {'path': path, 'mode': mode, 'dest': dest}));
+
   Future<Map<String, dynamic>> lint(String path) async => _ok(await post('lint', {'path': path}));
 
   // ------------------------------------------------------------------ zip
