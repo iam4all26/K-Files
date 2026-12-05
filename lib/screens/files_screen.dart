@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -65,6 +66,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
   final ScrollController _scroll = ScrollController();
   final Map<String, double> _offsets = {};
   bool _refreshing = false;
+  Map<String, dynamic> _stats = ApiClient.I.lastStats;
   final TextEditingController _searchCtl = TextEditingController();
 
   @override
@@ -72,6 +74,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     super.initState();
     _loadView();
     _restoreFolder();
+    _loadStats();
     FolderLocks.I.load().then((_) {
       if (mounted) setState(() {});
     });
@@ -104,6 +107,13 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     return true;
   }
 
+  Future<void> _loadStats() async {
+    try {
+      final s = await ApiClient.I.loadStats();
+      if (mounted) setState(() => _stats = s);
+    } catch (_) {}
+  }
+
   int _seenTick = 0;
   bool _refreshQueued = false;
 
@@ -111,6 +121,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     final m = UploadManager.I;
     if (m.doneTick == _seenTick) return;
     _seenTick = m.doneTick;
+    _loadStats();
     if (normPath(m.lastDoneDir) == normPath(cwd) && !_refreshQueued && mounted) {
       _refreshQueued = true;
       Future<void>.delayed(const Duration(milliseconds: 800), () {
@@ -1048,6 +1059,8 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         _Act(Icons.copy, 'Copy', () => _setClip('copy', [e])),
         _Act(Icons.content_cut, 'Cut', () => _setClip('move', [e])),
         _Act(Icons.file_copy_outlined, 'Copy to...', () => _transferPick('copy', [e])),
+        _Act(Icons.control_point_duplicate, 'Duplicate', () => _duplicate(e)),
+        _Act(Icons.link, 'Copy path', () => _copyPath([e])),
         _Act(Icons.drive_file_move_outline, 'Move to...', () => _transferPick('move', [e])),
         _Act(Icons.archive_outlined, 'Compress to zip', () => _compress([e])),
         if (e.isDir) _Act(FolderLocks.I.isLocked(e.path) ? Icons.lock_open : Icons.lock_outline, FolderLocks.I.isLocked(e.path) ? 'Unlock folder' : 'Lock folder', () => _toggleLock(e)),
@@ -1170,6 +1183,12 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
                 case 'perm':
                   _chmod(items);
                   break;
+                case 'dup':
+                  _duplicate(items.first);
+                  break;
+                case 'path':
+                  _copyPath(items);
+                  break;
                 case 'info':
                   _info(items);
                   break;
@@ -1182,6 +1201,8 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
               if (!trash && items.length == 1) const PopupMenuItem(value: 'rename', child: Text('Rename')),
               if (!trash) const PopupMenuItem(value: 'copyto', child: Text('Copy to...')),
               if (!trash) const PopupMenuItem(value: 'moveto', child: Text('Move to...')),
+              if (!trash && items.length == 1) const PopupMenuItem(value: 'dup', child: Text('Duplicate')),
+              const PopupMenuItem(value: 'path', child: Text('Copy path')),
               if (!trash) const PopupMenuItem(value: 'perm', child: Text('Permissions')),
               const PopupMenuItem(value: 'info', child: Text('Properties')),
             ],
@@ -1228,6 +1249,65 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
       ],
     );
   }
+
+  Widget _quotaBar() {
+    final used = (_stats['used'] as num?)?.toDouble();
+    final limit = (_stats['limit'] as num?)?.toDouble();
+    if (used == null || limit == null || limit <= 0) return const SizedBox.shrink();
+    final frac = (used / limit).clamp(0.0, 1.0).toDouble();
+    final account = '${_stats['source']}' == 'account';
+    final color = frac > 0.95 ? Colors.red.shade400 : (frac > 0.85 ? Colors.orange.shade600 : context.accent);
+    return InkWell(
+      onTap: _loadStats,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+        child: Column(children: [
+          Row(children: [
+            Icon(Icons.storage_outlined, size: 14, color: context.muted),
+            const SizedBox(width: 6),
+            Text(account ? 'Account quota' : 'Server disk', style: TextStyle(fontSize: 12, color: context.muted)),
+            const Spacer(),
+            Text('${fmtBytes(used)} of ${fmtBytes(limit)}  (${(frac * 100).round()}%)', style: TextStyle(fontSize: 12, color: frac > 0.85 ? color : context.muted, fontWeight: frac > 0.85 ? FontWeight.w600 : FontWeight.w400)),
+          ]),
+          const SizedBox(height: 3),
+          LinearProgressIndicator(value: frac, minHeight: 4, color: color, borderRadius: BorderRadius.circular(3)),
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _copyPath(List<FileEntry> items) async {
+    final text = items.map((e) {
+      final n = normPath(e.path);
+      return n == '.' ? '/' : '/$n';
+    }).join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) toast(context, items.length == 1 ? 'Path copied' : '${items.length} paths copied');
+  }
+
+  /// Makes a copy next to the original (name conflicts get a new name), then selects the new item.
+  Future<void> _duplicate(FileEntry e) => _guard(() async {
+        final dest = parentOf(e.path);
+        final r = await runWithProgress<Map<String, dynamic>>(context, 'Duplicating', (c) async {
+          c.update(null, e.name);
+          return ApiClient.I.transfer('copy', [e.path], dest, 'rename');
+        });
+        if (r == null || !mounted) return;
+        if (r['status'] != 1) {
+          toast(context, 'The item could not be duplicated.');
+          return;
+        }
+        toast(context, 'Duplicated');
+        await _refresh();
+        final made = ((r['paths'] as List?) ?? const []).map((x) => normPath('$x')).toSet();
+        if (made.isNotEmpty && mounted) {
+          setState(() {
+            _sel
+              ..clear()
+              ..addAll(_all.where((x) => made.contains(normPath(x.path))).map((x) => x.path));
+          });
+        }
+      });
 
   Widget _actionBtn(String label, IconData icon, VoidCallback onTap, {bool filled = false}) {
     final child = Row(
@@ -1437,6 +1517,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
               decoration: const InputDecoration(hintText: 'Search files and folders...', prefixIcon: Icon(Icons.search)),
             ),
           ),
+          _quotaBar(),
           const UploadPanel(),
           if (clip != null)
             Material(

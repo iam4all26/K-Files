@@ -89,6 +89,8 @@ class _EditorScreenState extends State<EditorScreen> {
     super.dispose();
   }
 
+  bool get _ro => !widget.entry.writable;
+
   TextStyle get _style => TextStyle(fontFamily: 'JetBrainsMono', fontSize: _font, height: 1.5, color: _fg);
   double get _lineH => _font * 1.5;
 
@@ -558,6 +560,8 @@ class _EditorScreenState extends State<EditorScreen> {
                         inputFormatters: [AutoIndentFormatter()],
                         style: _style,
                         cursorColor: _accent,
+                        readOnly: _ro,
+                        showCursor: !_ro,
                         scrollPhysics: const NeverScrollableScrollPhysics(),
                         decoration: const InputDecoration(isCollapsed: true, border: InputBorder.none, contentPadding: EdgeInsets.zero),
                       ),
@@ -594,7 +598,7 @@ class _EditorScreenState extends State<EditorScreen> {
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF3B1AA8), padding: const EdgeInsets.symmetric(horizontal: 12)),
-                onPressed: (_dirty && !_saving && ready) ? _save : null,
+                onPressed: (_dirty && !_saving && ready && !_ro) ? _save : null,
                 icon: _saving
                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.save_outlined, size: 18),
@@ -627,24 +631,37 @@ class _EditorScreenState extends State<EditorScreen> {
                         child: ListView(
                           scrollDirection: Axis.horizontal,
                           children: [
-                            _tool(Icons.undo, '', _undo.isEmpty && _ctl.text == _base.text ? null : _doUndo),
-                            _tool(Icons.redo, '', _redo.isEmpty ? null : _doRedo),
+                            _tool(Icons.undo, '', _ro || (_undo.isEmpty && _ctl.text == _base.text) ? null : _doUndo),
+                            _tool(Icons.redo, '', _ro || _redo.isEmpty ? null : _doRedo),
                             _tool(Icons.search, 'Find', () => setState(() {
                                   _findOpen = true;
                                   _recount();
                                 }), on: _findOpen),
-                            _tool(Icons.find_replace, 'Replace', () => setState(() {
-                                  _findOpen = true;
-                                  _replOpen = true;
-                                  _recount();
-                                }), on: _replOpen),
+                            _tool(Icons.find_replace, 'Replace', _ro
+                                ? null
+                                : () => setState(() {
+                                      _findOpen = true;
+                                      _replOpen = true;
+                                      _recount();
+                                    }), on: _replOpen),
                             _tool(Icons.format_list_numbered, 'Go to Line', _gotoLine),
                           ],
                         ),
                       ),
+                      if (_ro)
+                        Container(
+                          width: double.infinity,
+                          color: const Color(0xFF4A3410),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          child: const Row(children: [
+                            Icon(Icons.lock_outline, size: 16, color: Color(0xFFFFC107)),
+                            SizedBox(width: 8),
+                            Expanded(child: Text('Read-only: you do not have permission to change this file.', style: TextStyle(color: Color(0xFFFFE082), fontSize: 12))),
+                          ]),
+                        ),
                       if (_findOpen) _findBar(),
                       Expanded(child: _editor()),
-                      if (_focus.hasFocus) _symbolBar(),
+                      if (_focus.hasFocus && !_ro) _symbolBar(),
                       _statusBar(),
                     ],
                   ),
