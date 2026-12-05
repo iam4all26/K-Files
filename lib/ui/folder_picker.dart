@@ -40,7 +40,7 @@ class _FolderPickerDialogState extends State<_FolderPickerDialog> {
     });
     try {
       final r = await ApiClient.I.list(path, hidden: true, dirsOnly: true);
-      final dirs = r.entries.where((e) => e.isDir).toList()
+      final dirs = r.entries.where((e) => e.isDir && !isTrashPath(e.path)).toList()
         ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       if (!mounted) return;
       setState(() {

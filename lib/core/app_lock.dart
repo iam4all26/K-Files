@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 import 'dart:math';
 
@@ -17,6 +16,9 @@ class AppLock extends ChangeNotifier {
   bool enabled = false;
   bool biometric = false;
   int timeoutSeconds = 0; // 0 = lock every time the app is left
+  bool protectTrash = false; // ask for the PIN to open the Trash
+  bool protectUnlock = false; // ask for the PIN to unlock a locked folder
+  bool trashOpen = false; // the Trash was opened with the PIN and is still open
   bool locked = false;
   int failed = 0;
   DateTime? blockedUntil;
@@ -35,6 +37,8 @@ class AppLock extends ChangeNotifier {
     enabled = p.getBool('lock_enabled') ?? false;
     biometric = p.getBool('lock_bio') ?? false;
     timeoutSeconds = p.getInt('lock_timeout') ?? 0;
+    protectTrash = p.getBool('lock_trash') ?? false;
+    protectUnlock = p.getBool('lock_unlock') ?? false;
 
     _hash = p.getString('lock_hash') ?? '';
     _salt = p.getString('lock_salt') ?? '';
@@ -77,6 +81,9 @@ class AppLock extends ChangeNotifier {
   Future<void> disable() async {
     enabled = false;
     biometric = false;
+    protectTrash = false;
+    protectUnlock = false;
+    trashOpen = false;
     locked = false;
 
     _hash = '';
@@ -86,10 +93,49 @@ class AppLock extends ChangeNotifier {
 
     await p.setBool('lock_enabled', false);
     await p.setBool('lock_bio', false);
+    await p.setBool('lock_trash', false);
+    await p.setBool('lock_unlock', false);
     await p.remove('lock_hash');
     await p.remove('lock_salt');
 
     notifyListeners();
+  }
+
+  bool get trashGuarded => enabled && protectTrash;
+  bool get unlockGuarded => enabled && protectUnlock;
+
+  Future<void> setProtectTrash(bool v) async {
+    protectTrash = v;
+    await (await SharedPreferences.getInstance()).setBool('lock_trash', v);
+    notifyListeners();
+  }
+
+  Future<void> setProtectUnlock(bool v) async {
+    protectUnlock = v;
+    await (await SharedPreferences.getInstance()).setBool('lock_unlock', v);
+    notifyListeners();
+  }
+
+  void setTrashOpen(bool v) {
+    if (trashOpen == v) return;
+    trashOpen = v;
+    notifyListeners();
+  }
+
+  /// Checks a PIN for a protected action (not the lock screen).
+  /// Shares the wrong-tries counter with the lock screen.
+  bool tryVerifyOnly(String pin) {
+    if (secondsBlocked > 0) return false;
+    if (verify(pin)) {
+      failed = 0;
+      blockedUntil = null;
+      return true;
+    }
+    failed++;
+    if (failed >= 5) {
+      blockedUntil = DateTime.now().add(Duration(seconds: 30 * (failed - 4)));
+    }
+    return false;
   }
 
   Future<void> setBiometric(bool v) async {
@@ -179,7 +225,12 @@ class AppLock extends ChangeNotifier {
   }
 
   void onPaused() {
-    if (!enabled || busy) return;
+    if (busy) return;
+    if (trashOpen) {
+      trashOpen = false; // the Trash closes when the app goes to the background
+      notifyListeners();
+    }
+    if (!enabled) return;
 
     _pausedAt = DateTime.now();
   }

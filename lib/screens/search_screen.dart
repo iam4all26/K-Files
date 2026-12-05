@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
+import '../core/app_lock.dart';
 import '../core/models.dart';
 import '../ui/widgets.dart';
 
@@ -38,7 +39,9 @@ class _SearchScreenState extends State<SearchScreen> {
     });
     try {
       final r = await ApiClient.I.search(widget.path, q, content: _content);
-      if (mounted) setState(() { _results = r; _searched = true; _loading = false; });
+      final hide = AppLock.I.trashGuarded && !AppLock.I.trashOpen;
+      final shown = hide ? r.where((e) => !isTrashPath(e.path)).toList() : r;
+      if (mounted) setState(() { _results = shown; _searched = true; _loading = false; });
     } catch (e) {
       if (mounted) setState(() { _loading = false; _error = e is ApiException ? e.message : 'Search failed.'; });
     }

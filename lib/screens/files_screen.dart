@@ -6,6 +6,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/api.dart';
+import '../core/app_lock.dart';
 import '../core/filetypes.dart';
 import '../core/locks.dart';
 import '../core/models.dart';
@@ -21,6 +22,7 @@ import 'archive_preview_screen.dart';
 import 'editor_screen.dart';
 import 'extract_summary_screen.dart';
 import 'media_player_screen.dart';
+import 'pin_flow_screen.dart';
 import 'search_screen.dart';
 import 'viewer_screen.dart';
 
@@ -75,6 +77,31 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     });
     _seenTick = UploadManager.I.doneTick;
     UploadManager.I.addListener(_onUploads);
+    AppLock.I.addListener(_onLock);
+  }
+
+  /// Leaves the Trash when it was closed (app went to the background or was locked).
+  void _onLock() {
+    if (!mounted) return;
+    final l = AppLock.I;
+    if (l.trashGuarded && !l.trashOpen && isTrashPath(cwd) && !_loading) {
+      _back.removeWhere(isTrashPath);
+      _fwd.removeWhere(isTrashPath);
+      _load('.');
+      return;
+    }
+    setState(() {});
+  }
+
+  /// True when [target] is not the protected Trash, or the PIN was confirmed.
+  /// The Trash then stays open until you leave it.
+  Future<bool> _passTrashGate(String target) async {
+    final l = AppLock.I;
+    if (!l.trashGuarded || !isTrashPath(target) || l.trashOpen) return true;
+    final ok = await confirmPin(context, 'Open Trash');
+    if (!ok) return false;
+    l.setTrashOpen(true);
+    return true;
   }
 
   int _seenTick = 0;
@@ -96,6 +123,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
   @override
   void dispose() {
     UploadManager.I.removeListener(_onUploads);
+    AppLock.I.removeListener(_onLock);
     _searchCtl.dispose();
     _scroll.dispose();
     super.dispose();
@@ -146,6 +174,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     try {
       start = await Prefs.lastFolder(ApiClient.I.base);
     } catch (_) {}
+    if (isTrashPath(start)) start = '.';
     final ok = await _load(start);
     if (!ok && start != '.' && mounted) await _load('.');
   }
@@ -173,7 +202,10 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         _refreshing = false;
         _error = null;
       });
-      Prefs.saveLastFolder(ApiClient.I.base, cwd);
+      if (!isTrashPath(cwd)) {
+        Prefs.saveLastFolder(ApiClient.I.base, cwd);
+        AppLock.I.setTrashOpen(false);
+      }
       if (!silent) {
         final target = _offsets[cwd] ?? 0.0;
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -201,9 +233,11 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
   }
 
   Future<void> _open(String path) async {
+    if (!await _passTrashGate(path)) return;
     _rememberOffset();
     final prev = cwd;
     final ok = await _load(path);
+    if (!ok && isTrashPath(path)) AppLock.I.setTrashOpen(false);
     if (ok && prev != cwd) {
       _back.add(prev);
       _fwd.clear();
@@ -214,6 +248,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
 
   Future<void> _goBack() async {
     if (_back.isEmpty) return;
+    if (!await _passTrashGate(_back.last)) return;
     _rememberOffset();
     final p = _back.removeLast();
     _fwd.add(cwd);
@@ -222,6 +257,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
 
   Future<void> _goFwd() async {
     if (_fwd.isEmpty) return;
+    if (!await _passTrashGate(_fwd.last)) return;
     _rememberOffset();
     final p = _fwd.removeLast();
     _back.add(cwd);
@@ -258,7 +294,8 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
   }
 
   List<FileEntry> get _view {
-    final l = List<FileEntry>.of(_all);
+    final hideTrash = AppLock.I.trashGuarded && !isTrashPath(cwd);
+    final l = _all.where((e) => !(hideTrash && normPath(e.path) == '.trash')).toList();
     int cmp(FileEntry a, FileEntry b) {
       if (a.isDir != b.isDir) return a.isDir ? -1 : 1;
       int r;
@@ -536,6 +573,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         ),
       );
       if (unlock == true) {
+        if (AppLock.I.unlockGuarded && mounted && !await confirmPin(context, 'Unlock folder')) return true;
         await FolderLocks.I.unlock(l);
         if (mounted) {
           setState(() {});
@@ -549,6 +587,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
 
   Future<void> _toggleLock(FileEntry e) async {
     if (FolderLocks.I.isLocked(e.path)) {
+      if (AppLock.I.unlockGuarded && !await confirmPin(context, 'Unlock folder')) return;
       await FolderLocks.I.unlock(e.path);
       if (mounted) toast(context, '"${e.name}" is unlocked');
     } else {
@@ -1072,7 +1111,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
             onSelected: (v) {
               switch (v) {
                 case 'all':
-                  setState(() => _sel.addAll(_all.map((e) => e.path)));
+                  setState(() => _sel.addAll(_view.map((e) => e.path)));
                   break;
                 case 'zip':
                   _compress(items);
@@ -1134,7 +1173,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
                 _sizeSheet();
                 break;
               case 'all':
-                setState(() => _sel.addAll(_all.map((e) => e.path)));
+                setState(() => _sel.addAll(_view.map((e) => e.path)));
                 break;
             }
           },

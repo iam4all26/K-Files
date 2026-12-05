@@ -156,6 +156,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: Text(_timeoutLabel),
               onTap: _pickTimeout,
             ),
+            SwitchListTile(
+              contentPadding: const EdgeInsets.only(left: 72, right: 16),
+              title: const Text('Ask for PIN to open Trash'),
+              subtitle: const Text('Every time you enter the Trash. It closes when you leave or the app goes to the background.'),
+              value: AppLock.I.protectTrash,
+              onChanged: (v) async {
+                await AppLock.I.setProtectTrash(v);
+                if (mounted) setState(() {});
+              },
+            ),
+            SwitchListTile(
+              contentPadding: const EdgeInsets.only(left: 72, right: 16),
+              title: const Text('Ask for PIN to unlock folders'),
+              subtitle: const Text('Needed before a locked folder can be unlocked.'),
+              value: AppLock.I.protectUnlock,
+              onChanged: (v) async {
+                await AppLock.I.setProtectUnlock(v);
+                if (mounted) setState(() {});
+              },
+            ),
           ],
           const Divider(height: 1),
           SwitchListTile(
