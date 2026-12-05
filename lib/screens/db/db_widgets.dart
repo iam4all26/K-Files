@@ -13,6 +13,15 @@ class DataGrid extends StatelessWidget {
   final ValueChanged<int>? onSort;
   final Set<int>? selected;
   final ValueChanged<int>? onTapRow;
+  final void Function(int row, int col)? onDoubleTapCell;
+
+  // A cell being edited in place (a text box replaces the cell).
+  final int? editRow;
+  final int? editCol;
+  final TextEditingController? editController;
+  final FocusNode? editFocus;
+  final bool editEnabled;
+  final VoidCallback? onEditSubmit;
 
   const DataGrid({
     super.key,
@@ -24,6 +33,13 @@ class DataGrid extends StatelessWidget {
     this.onSort,
     this.selected,
     this.onTapRow,
+    this.onDoubleTapCell,
+    this.editRow,
+    this.editCol,
+    this.editController,
+    this.editFocus,
+    this.editEnabled = true,
+    this.onEditSubmit,
   });
 
   static String cellText(dynamic v) => v == null ? 'NULL' : '$v';
@@ -38,7 +54,53 @@ class DataGrid extends StatelessWidget {
       }
       w.add((m * 8.0 + 28).clamp(90.0, 280.0).toDouble());
     }
+    final ec = editCol;
+    if (ec != null && ec < w.length) w[ec] = math.max(w[ec], 190.0);
     return w;
+  }
+
+  Widget _cell(BuildContext context, int r, int c, double width) {
+    final v = c < rows[r].length ? rows[r][c] : null;
+    final editing = editRow == r && editCol == c && editController != null;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTapRow == null ? null : () => onTapRow!(r),
+      onDoubleTap: onDoubleTapCell == null ? null : () => onDoubleTapCell!(r, c),
+      child: SizedBox(
+        width: width,
+        height: 40,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: editing ? 3 : 8, vertical: editing ? 3 : 0),
+          child: editing
+              ? TextField(
+                  controller: editController,
+                  focusNode: editFocus,
+                  enabled: editEnabled,
+                  autofocus: true,
+                  maxLines: 1,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => onEditSubmit?.call(),
+                  style: const TextStyle(fontSize: 13),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    hintText: editEnabled ? null : 'NULL',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide(color: context.accent, width: 1.5)),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide(color: context.accent, width: 1.5)),
+                  ),
+                )
+              : Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    DataGrid.cellText(v),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, fontStyle: v == null ? FontStyle.italic : null, color: v == null ? context.muted : null),
+                  ),
+                ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -83,36 +145,19 @@ class DataGrid extends StatelessWidget {
                   itemCount: rows.length,
                   itemBuilder: (_, r) {
                     final isSel = selected?.contains(r) ?? false;
-                    return InkWell(
-                      onTap: onTapRow == null ? null : () => onTapRow!(r),
-                      child: Container(
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: isSel ? context.soft : (r.isEven ? null : context.soft2),
-                          border: Border(bottom: BorderSide(color: Theme.of(context).dividerColor.withOpacity(0.4))),
-                        ),
-                        child: Row(
-                          children: [
-                            if (selected != null)
-                              SizedBox(width: selW, child: Checkbox(value: isSel, onChanged: onTapRow == null ? null : (_) => onTapRow!(r))),
-                            for (var c = 0; c < columns.length; c++)
-                              SizedBox(
-                                width: ws[c],
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                                  child: Builder(builder: (_) {
-                                    final v = c < rows[r].length ? rows[r][c] : null;
-                                    return Text(
-                                      DataGrid.cellText(v),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(fontSize: 13, fontStyle: v == null ? FontStyle.italic : null, color: v == null ? context.muted : null),
-                                    );
-                                  }),
-                                ),
-                              ),
-                          ],
-                        ),
+                    final isEditRow = editRow == r;
+                    return Container(
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: isEditRow ? context.soft : (isSel ? context.soft : (r.isEven ? null : context.soft2)),
+                        border: Border(bottom: BorderSide(color: Theme.of(context).dividerColor.withOpacity(0.4))),
+                      ),
+                      child: Row(
+                        children: [
+                          if (selected != null)
+                            SizedBox(width: selW, child: Checkbox(value: isSel, onChanged: onTapRow == null ? null : (_) => onTapRow!(r))),
+                          for (var c = 0; c < columns.length; c++) _cell(context, r, c, ws[c]),
+                        ],
                       ),
                     );
                   },

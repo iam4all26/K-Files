@@ -64,10 +64,149 @@ class _BrowseTabState extends State<BrowseTab> with AutomaticKeepAliveClientMixi
   final TextEditingController _search = TextEditingController();
   final Set<int> _sel = {};
 
+  // editing a cell in place
+  int? _editR;
+  int? _editC;
+  final TextEditingController _editCtl = TextEditingController();
+  final FocusNode _editFocus = FocusNode();
+  bool _editNull = false;
+  String? _editOriginal;
+  bool _editSaving = false;
+
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _editCtl.dispose();
+    _editFocus.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _cancelEdit() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (mounted) {
+      setState(() {
+        _editR = null;
+        _editC = null;
+        _editNull = false;
+        _editOriginal = null;
+      });
+    }
+  }
+
+  /// Saves one cell and updates the row on screen without reloading (the list keeps its place).
+  Future<void> _saveCell(int r, int c, String name, Object? value) async {
+    final key = _keyFor(r); // taken before the change, in case a key column is edited
+    await DbApi.rowSave(widget.db, widget.table, 'update', {name: value}, key: key);
+    final rows = _data?['rows'] as List?;
+    if (rows != null && r < rows.length) (rows[r] as List)[c] = value;
+    if (mounted) {
+      setState(() {});
+      toast(context, 'Saved');
+    }
+  }
+
+  Future<void> _startEdit(int r, int c) async {
+    final cols = _cols;
+    final col = cols[c];
+    final name = '${col['name']}';
+    if (col['bin'] == true) {
+      toast(context, 'Binary columns cannot be edited here.');
+      return;
+    }
+    if (_keyCols.isEmpty) {
+      toast(context, 'This table has no primary key, so its rows cannot be edited here.');
+      return;
+    }
+    try {
+      final row = await DbApi.rowGet(widget.db, widget.table, _keyFor(r)); // the full value, not the shortened one in the grid
+      if (!mounted) return;
+      final v = row[name];
+      final text = v == null ? '' : '$v';
+      if (text.contains('\n') || text.length > 200) {
+        await _editInDialog(r, c, name, text, v == null, col['null'] == true);
+        return;
+      }
+      setState(() {
+        _editR = r;
+        _editC = c;
+        _editNull = v == null;
+        _editOriginal = v == null ? null : text;
+        _editCtl.text = text;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _editFocus.requestFocus();
+      });
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    }
+  }
+
+  Future<void> _commitEdit() async {
+    final r = _editR;
+    final c = _editC;
+    if (r == null || c == null || _editSaving) return;
+    final name = '${_cols[c]['name']}';
+    final String? newVal = _editNull ? null : _editCtl.text;
+    final same = _editNull ? _editOriginal == null : (_editOriginal != null && _editOriginal == newVal);
+    if (same) {
+      _cancelEdit();
+      return;
+    }
+    setState(() => _editSaving = true);
+    try {
+      await _saveCell(r, c, name, newVal);
+      _cancelEdit();
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    } finally {
+      if (mounted) setState(() => _editSaving = false);
+    }
+  }
+
+  Future<void> _editInDialog(int r, int c, String name, String text, bool wasNull, bool nullable) async {
+    final ctl = TextEditingController(text: text);
+    var isNull = wasNull;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('Edit $name'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: ctl, enabled: !isNull, minLines: 4, maxLines: 10, keyboardType: TextInputType.multiline, autocorrect: false),
+              if (nullable)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('NULL'),
+                  value: isNull,
+                  onChanged: (v) => setS(() => isNull = v ?? false),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+          ],
+        ),
+      ),
+    );
+    if (go != true) return;
+    final String? newVal = isNull ? null : ctl.text;
+    if (isNull ? wasNull : (!wasNull && newVal == text)) return;
+    try {
+      await _saveCell(r, c, name, newVal);
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    }
   }
 
   Future<void> _load() async {
@@ -81,6 +220,8 @@ class _BrowseTabState extends State<BrowseTab> with AutomaticKeepAliveClientMixi
       setState(() {
         _data = d;
         _sel.clear();
+        _editR = null;
+        _editC = null;
         _loading = false;
       });
     } catch (e) {
@@ -160,12 +301,38 @@ class _BrowseTabState extends State<BrowseTab> with AutomaticKeepAliveClientMixi
             ),
           ]),
         ),
+        if (_editR != null && _editC != null && _editC! < cols.length)
+          Container(
+            width: double.infinity,
+            color: context.soft,
+            padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
+            child: Row(children: [
+              Expanded(child: Text('Editing ${cols[_editC!]['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
+              if (cols[_editC!]['null'] == true) ...[
+                const Text('NULL', style: TextStyle(fontSize: 12)),
+                Checkbox(visualDensity: VisualDensity.compact, value: _editNull, onChanged: (v) => setState(() => _editNull = v ?? false)),
+              ],
+              TextButton(onPressed: _editSaving ? null : _cancelEdit, child: const Text('Cancel')),
+              FilledButton(
+                style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                onPressed: _editSaving ? null : _commitEdit,
+                child: _editSaving ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Text('Save'),
+              ),
+            ]),
+          ),
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : _rows.isEmpty
                   ? const Center(child: Text('No rows'))
                   : DataGrid(
+                      onDoubleTapCell: _startEdit,
+                      editRow: _editR,
+                      editCol: _editC,
+                      editController: _editCtl,
+                      editFocus: _editFocus,
+                      editEnabled: !_editNull,
+                      onEditSubmit: _commitEdit,
                       columns: names,
                       rows: _rows,
                       keyColumns: _keyCols.toSet(),

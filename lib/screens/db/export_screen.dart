@@ -7,6 +7,7 @@ import '../../ui/dialogs.dart';
 import '../../ui/download_actions.dart';
 import '../../ui/theme.dart';
 import 'db_widgets.dart';
+import 'mask_review_screen.dart';
 
 class ExportScreen extends StatefulWidget {
   final String db;
@@ -27,6 +28,11 @@ class _ExportScreenState extends State<ExportScreen> {
   bool _drop = true;
   bool _createDb = false;
   bool _gzip = false;
+  bool _routines = false;
+  int _batch = 100;
+  String _txtStyle = 'table';
+  bool _maskOn = false;
+  Map<String, dynamic>? _mask;
 
   @override
   void initState() {
@@ -54,10 +60,48 @@ class _ExportScreenState extends State<ExportScreen> {
     }
   }
 
+  Future<void> _reviewMask() async {
+    if (_sel.isEmpty) {
+      toast(context, 'Select at least one table first.');
+      return;
+    }
+    final r = await Navigator.push<Map<String, dynamic>>(
+      context,
+      MaterialPageRoute<Map<String, dynamic>>(
+        builder: (_) => MaskReviewScreen(db: widget.db, tables: _tables.where(_sel.contains).toList(), initial: _mask),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      if (r != null) {
+        _mask = r;
+        _maskOn = true;
+      }
+      if (_mask == null) _maskOn = false;
+    });
+  }
+
+  String get _maskSummary {
+    final m = _mask;
+    if (m == null) return 'Passwords, emails, phone numbers, tokens and similar data are replaced in the file';
+    final mode = m['mode'] == 'hidden' ? '[hidden]' : (m['mode'] == 'partial' ? 'partial' : '********');
+    return '${m['count']} column(s) will be hidden ($mode)';
+  }
+
   Future<void> _export() async {
     if (_sel.isEmpty) {
       toast(context, 'Select at least one table.');
       return;
+    }
+    Map<String, dynamic>? maskOpt;
+    if (_maskOn && _mask != null) {
+      final scanned = ((_mask!['tables'] as List?) ?? const []).map((e) => '$e').toSet();
+      if (_sel.any((t) => !scanned.contains(t))) {
+        toast(context, 'You changed the tables. Review the hidden data again first.');
+        return;
+      }
+      final rules = Map<String, dynamic>.from(_mask!['rules'] as Map)..removeWhere((k, _) => !_sel.contains(k));
+      if (rules.isNotEmpty) maskOpt = {'mode': _mask!['mode'], 'rules': rules};
     }
     final isSql = _format == 'sql';
     if (isSql && !_structure && !_data) {
@@ -86,7 +130,10 @@ class _ExportScreenState extends State<ExportScreen> {
             'drop': _drop,
             'create_db': _createDb,
             'gzip': _gzip,
-            'batch': 100,
+            'batch': _batch,
+            'routines': isSql && _routines,
+            'txt_style': _txtStyle,
+            if (maskOpt != null) 'mask': maskOpt,
           },
           onProgress: c.update,
           cancel: c.token,
@@ -130,7 +177,57 @@ class _ExportScreenState extends State<ExportScreen> {
                             SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: const Text('Add DROP TABLE IF EXISTS'), value: _drop, onChanged: (v) => setState(() => _drop = v)),
                             SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: const Text('Add CREATE DATABASE'), value: _createDb, onChanged: (v) => setState(() => _createDb = v)),
                           ],
+                          if (isSql) ...[
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              title: const Text('Include views, routines, triggers and events'),
+                              value: _routines,
+                              onChanged: (v) => setState(() => _routines = v),
+                            ),
+                            Row(children: [
+                              const Expanded(child: Text('Rows per INSERT statement')),
+                              DropdownButton<int>(
+                                value: _batch,
+                                underline: const SizedBox.shrink(),
+                                items: const [50, 100, 500, 1000].map((n) => DropdownMenuItem(value: n, child: Text('$n'))).toList(),
+                                onChanged: (v) => setState(() => _batch = v ?? 100),
+                              ),
+                            ]),
+                          ],
+                          if (_format == 'txt')
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                                const Text('Text layout'),
+                                for (final s in const [['table', 'Table'], ['tsv', 'Tab separated']])
+                                  ChoiceChip(label: Text(s[1]), selected: _txtStyle == s[0], onSelected: (_) => setState(() => _txtStyle = s[0])),
+                              ]),
+                            ),
                           SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: const Text('Compress (gzip)'), value: _gzip, onChanged: (v) => setState(() => _gzip = v)),
+                          const Divider(),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            secondary: Icon(Icons.visibility_off_outlined, color: context.accent),
+                            title: const Text('Hide sensitive data'),
+                            subtitle: Text(_maskOn ? _maskSummary : 'Passwords, emails, phone numbers, tokens and similar data are replaced in the file'),
+                            value: _maskOn,
+                            onChanged: (v) async {
+                              if (!v) {
+                                setState(() {
+                                  _maskOn = false;
+                                  _mask = null;
+                                });
+                              } else {
+                                await _reviewMask();
+                              }
+                            },
+                          ),
+                          if (_maskOn && _mask != null)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(onPressed: _reviewMask, icon: const Icon(Icons.tune, size: 18), label: const Text('Review what is hidden')),
+                            ),
                           const Divider(),
                           Row(children: [
                             Expanded(child: Text('Tables (${_sel.length} of ${_tables.length})', style: const TextStyle(fontWeight: FontWeight.w600))),

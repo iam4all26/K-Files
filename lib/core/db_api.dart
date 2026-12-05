@@ -181,6 +181,10 @@ class DbApi {
       {required String db, required List<String> tables, required Map<String, dynamic> opts, ProgressFn? onProgress, CancelToken? cancel}) =>
       _downloadPost(savePath, {'action': 'export', 'db': db, 'tables': jsonEncode(tables), 'opts': jsonEncode(opts)}, onProgress, cancel);
 
+  /// Looks for passwords, emails, tokens and similar data in the chosen tables (the privacy mask scan).
+  static Future<Map<String, dynamic>> exportScan(String db, List<String> tables) async =>
+      Map<String, dynamic>.from((await _call('export_scan', {'db': db, 'tables': jsonEncode(tables)}))['data'] as Map);
+
   /// format is csv, json or txt.
   static Future<void> exportQuery(String savePath,
       {required String db, required String sql, required String format, ProgressFn? onProgress, CancelToken? cancel}) =>
