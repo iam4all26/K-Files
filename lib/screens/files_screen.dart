@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -20,9 +21,15 @@ import '../ui/theme.dart';
 import '../ui/upload_panel.dart';
 import '../ui/widgets.dart';
 import 'archive_preview_screen.dart';
+import 'csv_preview_screen.dart';
+import 'doc_preview_screen.dart';
+import 'html_preview_screen.dart';
+import 'markdown_preview_screen.dart';
 import 'editor_screen.dart';
 import 'extract_summary_screen.dart';
+import 'font_preview_screen.dart';
 import 'media_player_screen.dart';
+import 'pdf_viewer_screen.dart';
 import 'pin_flow_screen.dart';
 import 'search_screen.dart';
 import 'viewer_screen.dart';
@@ -356,7 +363,31 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
       return;
     }
     if (isImageEntry(e)) {
-      await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ImageViewerScreen(entry: e)));
+      final imgs = _view.where(isImageEntry).toList();
+      final at = imgs.indexWhere((x) => x.path == e.path);
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => ImageViewerScreen(images: imgs.isEmpty ? [e] : imgs, index: at < 0 ? 0 : at)),
+      );
+      return;
+    }
+    if (e.ext.toLowerCase() == 'pdf') {
+      await _openPdf(e);
+      return;
+    }
+    final x = e.ext.toLowerCase();
+    if (x == 'docx' || x == 'xlsx' || x == 'xlsm') {
+      final r = await Navigator.push<String>(context, MaterialPageRoute<String>(builder: (_) => DocPreviewScreen(entry: e)));
+      if (r == 'external' && mounted) await _download([e], open: true);
+      return;
+    }
+    if (x == 'csv' || x == 'tsv') {
+      await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CsvPreviewScreen(entry: e)));
+      return;
+    }
+    if (x == 'ttf' || x == 'otf' || x == 'ttc') {
+      final r = await Navigator.push<String>(context, MaterialPageRoute<String>(builder: (_) => FontPreviewScreen(entry: e)));
+      if (r == 'external' && mounted) await _download([e], open: true);
       return;
     }
     if (isTextEntry(e)) {
@@ -372,6 +403,28 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
       return;
     }
     await _download([e], open: true);
+  }
+
+  /// Shows Markdown or HTML as a formatted page (read from the server).
+  Future<void> _previewText(FileEntry e) => _guard(() async {
+        if (e.size > 2 * 1024 * 1024) {
+          toast(context, 'This file is too large to preview (over 2 MB).');
+          return;
+        }
+        final bytes = await ApiClient.I.fetchBytes(e.path);
+        final text = utf8.decode(bytes, allowMalformed: true);
+        if (!mounted) return;
+        final x = e.ext.toLowerCase();
+        if (x == 'md' || x == 'markdown') {
+          await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => MarkdownPreviewScreen(title: e.name, text: text)));
+        } else {
+          await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => HtmlPreviewScreen(title: e.name, html: text)));
+        }
+      });
+
+  Future<void> _openPdf(FileEntry e) async {
+    final r = await Navigator.push<String>(context, MaterialPageRoute<String>(builder: (_) => PdfViewerScreen(entry: e)));
+    if (r == 'external' && mounted) await _download([e], open: true);
   }
 
   Future<void> _play(FileEntry e) async {
@@ -541,8 +594,43 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
             .map((f) => (path: f.path!, name: f.name, size: f.size))
             .toList();
         if (files.isEmpty) return;
-        UploadManager.I.enqueue(cwd, files);
-        if (mounted) toast(context, 'Added ${files.length} file(s) to the upload queue');
+        // names that already exist in this folder: ask what to do (the web panel keeps both silently)
+        final existing = {for (final e in _all) e.name: e.isDir};
+        final dup = files.where((x) => existing.containsKey(x.name)).toList();
+        var skip = <String>{};
+        var replace = <String>{};
+        if (dup.isNotEmpty) {
+          if (!mounted) return;
+          final choice = await showDialog<String>(
+            context: context,
+            builder: (ctx) => SimpleDialog(
+              title: Text('${dup.length} file(s) already exist'),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                  child: Text(dup.take(4).map((x) => x.name).join(', ') + (dup.length > 4 ? ' ...' : '')),
+                ),
+                SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'overwrite'), child: const Text('Replace')),
+                SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'rename'), child: const Text('Keep both')),
+                SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'skip'), child: const Text('Skip these')),
+              ],
+            ),
+          );
+          if (choice == null) return;
+          if (choice == 'skip') skip = dup.map((x) => x.name).toSet();
+          // a folder with the same name cannot be replaced by a file, so those are kept as copies
+          if (choice == 'overwrite') replace = dup.where((x) => existing[x.name] != true).map((x) => x.name).toSet();
+        }
+        final queue = files.where((x) => !skip.contains(x.name)).toList();
+        if (queue.isEmpty) {
+          if (mounted) toast(context, 'Nothing to upload');
+          return;
+        }
+        final replacing = queue.where((x) => replace.contains(x.name)).toList();
+        final others = queue.where((x) => !replace.contains(x.name)).toList();
+        if (others.isNotEmpty) UploadManager.I.enqueue(cwd, others);
+        if (replacing.isNotEmpty) UploadManager.I.enqueue(cwd, replacing, overwrite: true);
+        if (mounted) toast(context, 'Added ${queue.length} file(s) to the upload queue');
       });
 
   // ------------------------------------------------------- simple actions
@@ -1047,6 +1135,8 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     } else {
       acts.add(_Act(Icons.open_in_new, 'Open', () => _openEntry(e)));
       if (!e.isDir && isTextEntry(e)) acts.add(_Act(Icons.edit_outlined, 'Edit', () => _edit(e)));
+      if (!e.isDir && const {'md', 'markdown', 'html', 'htm'}.contains(e.ext.toLowerCase())) acts.add(_Act(Icons.visibility_outlined, 'Preview', () => _previewText(e)));
+      if (!e.isDir && const {'csv', 'tsv'}.contains(e.ext.toLowerCase())) acts.add(_Act(Icons.table_chart_outlined, 'View as table', () => _openEntry(e)));
       if (!e.isDir && (isVideoEntry(e) || isAudioEntry(e))) acts.add(_Act(Icons.play_circle_outline, 'Play', () => _play(e)));
       if (!e.isDir && e.extractable) acts.add(_Act(Icons.list_alt, 'Preview contents', () => _previewArchive(e)));
       if (!e.isDir && e.extractable) acts.add(_Act(Icons.unarchive_outlined, 'Extract', () => _extractFlow(e)));

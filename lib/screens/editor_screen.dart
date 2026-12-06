@@ -12,6 +12,8 @@ import '../core/storage.dart';
 import '../editor/highlighter.dart';
 import '../ui/dialogs.dart';
 import 'diff_screen.dart';
+import 'html_preview_screen.dart';
+import 'markdown_preview_screen.dart';
 
 const Color _bg = Color(0xFF14121F);
 const Color _bar = Color(0xFF1C1930);
@@ -192,6 +194,20 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   // ----- word wrap, JSON, discard, changes
+
+  bool get _canPreview => const {'md', 'markdown', 'html', 'htm'}.contains(widget.entry.ext.toLowerCase());
+
+  void _preview() {
+    final x = widget.entry.ext.toLowerCase();
+    final text = _ctl.text;
+    final isMd = x == 'md' || x == 'markdown';
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => isMd ? MarkdownPreviewScreen(title: widget.entry.name, text: text) : HtmlPreviewScreen(title: widget.entry.name, html: text),
+      ),
+    );
+  }
 
   Future<void> _toggleWrap() async {
     setState(() => _wrap = !_wrap);
@@ -780,6 +796,7 @@ class _EditorScreenState extends State<EditorScreen> {
                                       _recount();
                                     }), on: _replOpen),
                             _tool(Icons.format_list_numbered, 'Go to Line', _gotoLine),
+                            if (_canPreview) _tool(Icons.visibility_outlined, 'Preview', _preview),
                             _tool(Icons.wrap_text, 'Wrap', _toggleWrap, on: _wrap),
                             if (_isJson) _tool(Icons.data_object, 'Format', _ro ? null : _formatJson),
                             _tool(Icons.difference_outlined, 'Changes', _dirty ? _showDiff : null),

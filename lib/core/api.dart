@@ -320,6 +320,10 @@ class ApiClient {
   Future<Map<String, dynamic>> archivePlan(String path, String mode, String dest) async =>
       _ok(await post('archive_plan', {'path': path, 'mode': mode, 'dest': dest}));
 
+  /// Needs the updated actions.php and includes/doc_preview.php. Reads a .docx or .xlsx file on the server.
+  Future<Map<String, dynamic>> docPreview(String path, {int sheet = 0}) async =>
+      _ok(await post('doc_preview', {'path': path, 'sheet': '$sheet'}));
+
   Future<Map<String, dynamic>> lint(String path) async => _ok(await post('lint', {'path': path}));
 
   // ------------------------------------------------------------------ zip

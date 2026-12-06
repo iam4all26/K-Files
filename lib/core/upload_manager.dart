@@ -16,6 +16,7 @@ class UploadTask {
   final String path;
   final int size;
   final String uid;
+  final bool overwrite; // replace a file that has the same name
   int sent = 0;
   double speed = 0; // bytes per second
   UpStatus status = UpStatus.pending;
@@ -24,7 +25,7 @@ class UploadTask {
   bool cancelRequested = false;
   CancelToken? token;
 
-  UploadTask({required this.id, required this.dir, required this.name, required this.path, required this.size, required this.uid});
+  UploadTask({required this.id, required this.dir, required this.name, required this.path, required this.size, required this.uid, this.overwrite = false});
 
   double get fraction => size <= 0 ? (status == UpStatus.done ? 1.0 : 0.0) : (sent / size).clamp(0.0, 1.0).toDouble();
   bool get active => status == UpStatus.pending || status == UpStatus.uploading || status == UpStatus.paused;
@@ -53,9 +54,9 @@ class UploadManager extends ChangeNotifier {
     return List.generate(24, (_) => r.nextInt(16).toRadixString(16)).join();
   }
 
-  void enqueue(String dir, List<({String path, String name, int size})> files) {
+  void enqueue(String dir, List<({String path, String name, int size})> files, {bool overwrite = false}) {
     for (final f in files) {
-      tasks.add(UploadTask(id: _nextId++, dir: dir, name: f.name, path: f.path, size: f.size, uid: _uid()));
+      tasks.add(UploadTask(id: _nextId++, dir: dir, name: f.name, path: f.path, size: f.size, uid: _uid(), overwrite: overwrite));
     }
     notifyListeners();
     _pump();
@@ -149,6 +150,7 @@ class UploadManager extends ChangeNotifier {
           total: t.size,
           last: last,
           bytes: bytes,
+          overwrite: t.overwrite,
           cancel: t.token,
         );
         final secs = max(0.05, DateTime.now().difference(t0).inMilliseconds / 1000.0);
