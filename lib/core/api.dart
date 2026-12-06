@@ -457,7 +457,7 @@ class ApiClient {
             if (CancelToken.isCancel(e)) rethrow;
             retryMsg = _netMsg(e);
           }
-          if (attempt >= 2) throw ApiException(retryMsg ?? 'Upload failed.');
+          if (attempt >= 2) throw ApiException('$retryMsg');
           await Future.delayed(Duration(seconds: 2 * (attempt + 1)));
         }
         offset += bytes.length;
@@ -514,7 +514,7 @@ class ApiClient {
         if (CancelToken.isCancel(e)) rethrow;
         retryMsg = _netMsg(e);
       }
-      if (attempt >= 2) throw ApiException(retryMsg ?? 'Upload failed.');
+      if (attempt >= 2) throw ApiException('$retryMsg');
       await Future<void>.delayed(Duration(seconds: 2 * (attempt + 1)));
     }
   }

@@ -243,7 +243,7 @@ class DbApi {
             if (CancelToken.isCancel(e)) rethrow;
             retryMsg = 'Network error during upload.';
           }
-          if (attempt >= 2) throw ApiException(retryMsg ?? 'Upload failed.');
+          if (attempt >= 2) throw ApiException('$retryMsg');
           await Future<void>.delayed(Duration(seconds: 2 * (attempt + 1)));
         }
         offset += bytes.length;
