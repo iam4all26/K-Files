@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/api.dart';
 import '../core/models.dart';
+import '../core/storage.dart';
 import '../editor/highlighter.dart';
 import '../ui/dialogs.dart';
+import 'diff_screen.dart';
 
 const Color _bg = Color(0xFF14121F);
 const Color _bar = Color(0xFF1C1930);
@@ -24,7 +27,8 @@ class _Snap {
 
 class EditorScreen extends StatefulWidget {
   final FileEntry entry;
-  const EditorScreen({super.key, required this.entry});
+  final bool partial; // big file: only the first part is shown, read-only
+  const EditorScreen({super.key, required this.entry, this.partial = false});
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -70,6 +74,9 @@ class _EditorScreenState extends State<EditorScreen> {
     super.initState();
     _mtime = widget.entry.mtime;
     _ctl.lang = langForExt(widget.entry.ext);
+    Prefs.editorWrap().then((v) {
+      if (mounted) setState(() => _wrap = v);
+    });
     _focus.addListener(() {
       if (mounted) setState(() {});
     });
@@ -89,14 +96,42 @@ class _EditorScreenState extends State<EditorScreen> {
     super.dispose();
   }
 
-  bool get _ro => !widget.entry.writable;
+  bool get _ro => !widget.entry.writable || widget.partial;
+  bool get _isJson => _ctl.lang.id == 'json';
+
+  // big files
+  static const int _chunk = 524288;
+  static const int _maxPartial = 8 * 1024 * 1024;
+  final List<int> _raw = [];
+  bool _more = false;
+  bool _loadingMore = false;
+
+  // word wrap, saved text (for Discard and Changes) and line endings
+  bool _wrap = false;
+  String _savedText = '';
+  bool _crlf = false;
 
   TextStyle get _style => TextStyle(fontFamily: 'JetBrainsMono', fontSize: _font, height: 1.5, color: _fg);
   double get _lineH => _font * 1.5;
 
+  String _decodePartial() {
+    var t = utf8.decode(_raw, allowMalformed: true);
+    if (_more && t.endsWith('\uFFFD')) t = t.substring(0, t.length - 1); // a character cut in half at the end
+    return t.replaceAll('\r\n', '\n');
+  }
+
   Future<void> _load() async {
     try {
-      final bytes = await ApiClient.I.fetchBytes(widget.entry.path);
+      final Uint8List bytes;
+      if (widget.partial) {
+        bytes = await ApiClient.I.fetchRange(widget.entry.path, 0, _chunk - 1);
+        _raw
+          ..clear()
+          ..addAll(bytes);
+        _more = widget.entry.size > _raw.length;
+      } else {
+        bytes = await ApiClient.I.fetchBytes(widget.entry.path);
+      }
       final probe = bytes.length > 8000 ? bytes.sublist(0, 8000) : bytes;
       if (probe.contains(0)) {
         if (mounted) {
@@ -107,7 +142,15 @@ class _EditorScreenState extends State<EditorScreen> {
         }
         return;
       }
-      final text = utf8.decode(bytes, allowMalformed: true).replaceAll('\r\n', '\n');
+      final String text;
+      if (widget.partial) {
+        text = _decodePartial();
+      } else {
+        final raw = utf8.decode(bytes, allowMalformed: true);
+        _crlf = '\r\n'.allMatches(raw).length * 2 > '\n'.allMatches(raw).length; // mostly Windows line endings: keep them when saving
+        text = raw.replaceAll('\r\n', '\n');
+      }
+      _savedText = text;
       _ctl.text = text;
       _ctl.selection = const TextSelection.collapsed(offset: 0);
       _base = _Snap(text, _ctl.selection);
@@ -122,6 +165,84 @@ class _EditorScreenState extends State<EditorScreen> {
         });
       }
     }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_more) return;
+    setState(() => _loadingMore = true);
+    try {
+      final start = _raw.length;
+      final bytes = await ApiClient.I.fetchRange(widget.entry.path, start, start + _chunk - 1);
+      _raw.addAll(bytes);
+      _more = bytes.isNotEmpty && _raw.length < widget.entry.size && _raw.length < _maxPartial;
+      final t = _decodePartial();
+      final keep = _ctl.selection.isValid ? math.min(_ctl.selection.baseOffset, t.length) : 0;
+      _applying = true;
+      _ctl.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: keep < 0 ? 0 : keep));
+      _applying = false;
+      _savedText = t;
+      _base = _Snap(t, _ctl.selection);
+      _metrics();
+      _updateCursor();
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  // ----- word wrap, JSON, discard, changes
+
+  Future<void> _toggleWrap() async {
+    setState(() => _wrap = !_wrap);
+    Prefs.saveEditorWrap(_wrap);
+    if (_wrap && mounted) toast(context, 'Word wrap is on. Line numbers are hidden while it is on.');
+  }
+
+  Future<void> _formatJson({bool minify = false}) async {
+    final text = _ctl.text;
+    try {
+      final v = jsonDecode(text);
+      var out = minify ? jsonEncode(v) : const JsonEncoder.withIndent('  ').convert(v);
+      if (text.endsWith('\n')) out += '\n';
+      if (out == text) {
+        if (mounted) toast(context, minify ? 'Already minified' : 'Already formatted');
+        return;
+      }
+      _ctl.value = TextEditingValue(text: out, selection: const TextSelection.collapsed(offset: 0)); // a normal edit, so Undo works
+    } on FormatException catch (e) {
+      var where = '';
+      final off = e.offset;
+      if (off != null) {
+        final line = '\n'.allMatches(text.substring(0, off.clamp(0, text.length))).length + 1;
+        where = 'Line $line: ';
+      }
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Not valid JSON'),
+          content: Text('$where${e.message}'),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+        ),
+      );
+    }
+  }
+
+  Future<void> _discard() async {
+    final ok = await confirmDialog(context, 'Discard changes?', 'Go back to the saved version of this file. You can still use Undo afterwards.', action: 'Discard', danger: true);
+    if (!ok) return;
+    _debounce?.cancel();
+    _commit();
+    _undo.add(_Snap(_ctl.text, _ctl.selection));
+    _redo.clear();
+    _apply(_Snap(_savedText, const TextSelection.collapsed(offset: 0)));
+    if (mounted) setState(() => _dirty = false);
+  }
+
+  void _showDiff() {
+    _debounce?.cancel();
+    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => DiffScreen(title: widget.entry.name, oldText: _savedText, newText: _ctl.text)));
   }
 
   void _metrics() {
@@ -223,7 +344,7 @@ class _EditorScreenState extends State<EditorScreen> {
     for (var i = 0; i < off; i++) {
       if (text.codeUnitAt(i) == 10) line++;
     }
-    if (!_vScroll.hasClients) return;
+    if (!_vScroll.hasClients || _wrap) return;
     final target = math.max(0.0, line * _lineH - _vScroll.position.viewportDimension / 3);
     _vScroll.animateTo(math.min(target, _vScroll.position.maxScrollExtent), duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
   }
@@ -328,7 +449,8 @@ class _EditorScreenState extends State<EditorScreen> {
     if (_saving) return;
     setState(() => _saving = true);
     try {
-      final r = await ApiClient.I.save(widget.entry.path, _ctl.text, _mtime, force);
+      final out = _crlf ? _ctl.text.replaceAll('\n', '\r\n') : _ctl.text;
+      final r = await ApiClient.I.save(widget.entry.path, out, _mtime, force);
       if (r['status'] == 3) {
         if (!mounted) return;
         final ok = await confirmDialog(context, 'File changed on the server',
@@ -342,6 +464,7 @@ class _EditorScreenState extends State<EditorScreen> {
       }
       final m = r['mtime'];
       if (m is num) _mtime = m.toInt();
+      _savedText = _ctl.text;
       if (mounted) {
         setState(() => _dirty = false);
         toast(context, 'Saved');
@@ -520,8 +643,38 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
+  Widget _fieldWidget() {
+    return TextField(
+      controller: _ctl,
+      focusNode: _focus,
+      maxLines: null,
+      keyboardType: TextInputType.multiline,
+      textAlignVertical: TextAlignVertical.top,
+      autocorrect: false,
+      enableSuggestions: false,
+      smartDashesType: SmartDashesType.disabled,
+      smartQuotesType: SmartQuotesType.disabled,
+      inputFormatters: [AutoIndentFormatter()],
+      style: _style,
+      cursorColor: _accent,
+      readOnly: _ro,
+      showCursor: !_ro,
+      scrollPhysics: const NeverScrollableScrollPhysics(),
+      decoration: const InputDecoration(isCollapsed: true, border: InputBorder.none, contentPadding: EdgeInsets.zero),
+    );
+  }
+
   Widget _editor() {
     return LayoutBuilder(builder: (context, box) {
+      if (_wrap) {
+        return Container(
+          color: _bg,
+          child: SingleChildScrollView(
+            controller: _vScroll,
+            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12), child: _fieldWidget()),
+          ),
+        );
+      }
       final tp = TextPainter(text: TextSpan(text: 'M', style: _style), textDirection: TextDirection.ltr)..layout();
       final cw = tp.width;
       final digits = '$_lineCount'.length;
@@ -545,27 +698,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   child: SingleChildScrollView(
                     controller: _hScroll,
                     scrollDirection: Axis.horizontal,
-                    child: SizedBox(
-                      width: contentW,
-                      child: TextField(
-                        controller: _ctl,
-                        focusNode: _focus,
-                        maxLines: null,
-                        keyboardType: TextInputType.multiline,
-                        textAlignVertical: TextAlignVertical.top,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        smartDashesType: SmartDashesType.disabled,
-                        smartQuotesType: SmartQuotesType.disabled,
-                        inputFormatters: [AutoIndentFormatter()],
-                        style: _style,
-                        cursorColor: _accent,
-                        readOnly: _ro,
-                        showCursor: !_ro,
-                        scrollPhysics: const NeverScrollableScrollPhysics(),
-                        decoration: const InputDecoration(isCollapsed: true, border: InputBorder.none, contentPadding: EdgeInsets.zero),
-                      ),
-                    ),
+                    child: SizedBox(width: contentW, child: _fieldWidget()),
                   ),
                 ),
               ],
@@ -608,11 +741,13 @@ class _EditorScreenState extends State<EditorScreen> {
             PopupMenuButton<String>(
               onSelected: (v) {
                 if (v == 'lint') _lint();
+                if (v == 'minify') _formatJson(minify: true);
                 if (v == 'plus') setState(() => _font = math.min(24.0, _font + 1));
                 if (v == 'minus') setState(() => _font = math.max(9.0, _font - 1));
               },
               itemBuilder: (_) => [
                 if (isPhp) const PopupMenuItem(value: 'lint', child: Text('Check syntax (saved file)')),
+                if (_isJson && !_ro) const PopupMenuItem(value: 'minify', child: Text('Minify JSON')),
                 const PopupMenuItem(value: 'plus', child: Text('Larger text')),
                 const PopupMenuItem(value: 'minus', child: Text('Smaller text')),
               ],
@@ -645,10 +780,33 @@ class _EditorScreenState extends State<EditorScreen> {
                                       _recount();
                                     }), on: _replOpen),
                             _tool(Icons.format_list_numbered, 'Go to Line', _gotoLine),
+                            _tool(Icons.wrap_text, 'Wrap', _toggleWrap, on: _wrap),
+                            if (_isJson) _tool(Icons.data_object, 'Format', _ro ? null : _formatJson),
+                            _tool(Icons.difference_outlined, 'Changes', _dirty ? _showDiff : null),
+                            _tool(Icons.settings_backup_restore, 'Discard', (_dirty && !_ro) ? _discard : null),
                           ],
                         ),
                       ),
-                      if (_ro)
+                      if (widget.partial)
+                        Container(
+                          width: double.infinity,
+                          color: const Color(0xFF4A3410),
+                          padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+                          child: Row(children: [
+                            Expanded(
+                              child: Text(
+                                'Read-only: showing the first ${fmtBytes(_raw.length)} of ${fmtBytes(widget.entry.size)}.${_more ? '' : ' (viewing limit reached)'}',
+                                style: const TextStyle(color: Color(0xFFFFE082), fontSize: 12),
+                              ),
+                            ),
+                            if (_more)
+                              TextButton(
+                                onPressed: _loadingMore ? null : _loadMore,
+                                child: Text(_loadingMore ? 'Loading...' : 'Load next ${fmtBytes(_chunk)}', style: const TextStyle(fontSize: 12)),
+                              ),
+                          ]),
+                        ),
+                      if (_ro && !widget.partial)
                         Container(
                           width: double.infinity,
                           color: const Color(0xFF4A3410),

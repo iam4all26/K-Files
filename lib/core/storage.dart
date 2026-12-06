@@ -51,6 +51,9 @@ class Prefs {
   static Future<bool> publicDownload() async => (await SharedPreferences.getInstance()).getBool('public_dl') ?? false;
   static Future<void> savePublicDownload(bool v) async => (await SharedPreferences.getInstance()).setBool('public_dl', v);
 
+  static Future<bool> editorWrap() async => (await SharedPreferences.getInstance()).getBool('editor_wrap') ?? false;
+  static Future<void> saveEditorWrap(bool v) async => (await SharedPreferences.getInstance()).setBool('editor_wrap', v);
+
   static Future<void> saveLogin(String server, String user) async {
     final p = await SharedPreferences.getInstance();
     await p.setString('server', server);

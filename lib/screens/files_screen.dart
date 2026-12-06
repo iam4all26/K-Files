@@ -390,11 +390,8 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
   }
 
   Future<void> _edit(FileEntry e) async {
-    if (e.size > 5242880) {
-      toast(context, 'This file is too large to edit (limit 5 MB).');
-      return;
-    }
-    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => EditorScreen(entry: e)));
+    final big = e.size > 5242880; // over 5 MB: show the first part only, read-only
+    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => EditorScreen(entry: e, partial: big)));
     if (mounted) await _refresh();
   }
 

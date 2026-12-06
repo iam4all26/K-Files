@@ -556,6 +556,26 @@ class ApiClient {
     }
   }
 
+  /// Reads part of a file (start to end, both included) without downloading all of it.
+  Future<Uint8List> fetchRange(String path, int start, int end) async {
+    try {
+      final r = await dio.get<List<int>>('download.php',
+          queryParameters: {'file': path},
+          options: Options(responseType: ResponseType.bytes, headers: {'Range': 'bytes=$start-$end'}, validateStatus: (s) => s == 200 || s == 206));
+      var data = r.data ?? const <int>[];
+      if (data.length > end - start + 1) data = data.sublist(0, end - start + 1);
+      return Uint8List.fromList(data);
+    } on DioException catch (e) {
+      final sc = e.response?.statusCode;
+      if (sc == 416) return Uint8List(0); // asked past the end of the file
+      if (sc != null && sc >= 300 && sc < 400) {
+        onAuthLost?.call();
+        throw ApiException('Session expired. Please sign in again.', auth: true);
+      }
+      throw ApiException(sc == 403 ? 'The file is not readable.' : _netMsg(e));
+    }
+  }
+
   Future<Uint8List> fetchBytes(String path, {bool inline = false}) async {
     try {
       final r = await dio.get<List<int>>('download.php',
