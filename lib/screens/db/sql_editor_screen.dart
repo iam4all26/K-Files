@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/api.dart';
 import '../../core/db_api.dart';
@@ -130,6 +133,118 @@ class _SqlEditorPaneState extends State<SqlEditorPane> with AutomaticKeepAliveCl
     }
   }
 
+  // ----- copy, paste and friends
+
+  bool get _hasSelection => _ctl.selection.isValid && !_ctl.selection.isCollapsed;
+
+  Future<void> _copyText() async {
+    final t = _hasSelection ? _ctl.text.substring(_ctl.selection.start, _ctl.selection.end) : _ctl.text;
+    if (t.isEmpty) {
+      toast(context, 'Nothing to copy');
+      return;
+    }
+    final sel = _hasSelection;
+    await Clipboard.setData(ClipboardData(text: t));
+    if (mounted) toast(context, sel ? 'Selection copied' : 'Whole query copied');
+  }
+
+  Future<void> _cutText() async {
+    if (_ctl.text.isEmpty) return;
+    final all = !_hasSelection;
+    final start = all ? 0 : _ctl.selection.start;
+    final end = all ? _ctl.text.length : _ctl.selection.end;
+    await Clipboard.setData(ClipboardData(text: _ctl.text.substring(start, end)));
+    _ctl.value = TextEditingValue(text: _ctl.text.replaceRange(start, end, ''), selection: TextSelection.collapsed(offset: start));
+    if (mounted) toast(context, all ? 'Whole query cut' : 'Selection cut');
+  }
+
+  Future<void> _pasteText() async {
+    final d = await Clipboard.getData(Clipboard.kTextPlain);
+    final t = d?.text ?? '';
+    if (t.isEmpty) {
+      if (mounted) toast(context, 'The clipboard is empty');
+      return;
+    }
+    final v = _ctl.value;
+    final sel = v.selection.isValid ? v.selection : TextSelection.collapsed(offset: v.text.length);
+    _ctl.value = TextEditingValue(text: v.text.replaceRange(sel.start, sel.end, t), selection: TextSelection.collapsed(offset: sel.start + t.length));
+    _focus.requestFocus();
+  }
+
+  void _selectAll() {
+    _ctl.selection = TextSelection(baseOffset: 0, extentOffset: _ctl.text.length);
+    _focus.requestFocus();
+  }
+
+  Future<void> _clearText() async {
+    if (_ctl.text.isEmpty) return;
+    final ok = await confirmDialog(context, 'Clear the editor?', 'The whole query will be removed.', action: 'Clear');
+    if (ok) _ctl.clear();
+  }
+
+  Future<void> _copyCell(dynamic v) async {
+    if (v == null) {
+      toast(context, 'This cell is NULL');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: '$v'));
+    if (mounted) toast(context, 'Copied');
+  }
+
+  Future<void> _copyResult(List<String> cols, List<List<dynamic>> rows, String fmt) async {
+    String cell(dynamic v, String d) {
+      final s = v == null ? '' : '$v';
+      if (d == ',') {
+        return (s.contains(',') || s.contains('"') || s.contains('\n') || s.contains('\r')) ? '"${s.replaceAll('"', '""')}"' : s;
+      }
+      return s.replaceAll('\t', ' ').replaceAll('\n', ' ').replaceAll('\r', ' ');
+    }
+
+    String out;
+    if (fmt == 'json') {
+      out = const JsonEncoder.withIndent('  ').convert([
+        for (final r in rows) {for (var i = 0; i < cols.length; i++) cols[i]: i < r.length ? r[i] : null},
+      ]);
+    } else {
+      final d = fmt == 'csv' ? ',' : '\t';
+      out = [
+        cols.map((c) => cell(c, d)).join(d),
+        for (final r in rows) [for (var i = 0; i < cols.length; i++) cell(i < r.length ? r[i] : null, d)].join(d),
+      ].join('\n');
+    }
+    await Clipboard.setData(ClipboardData(text: out));
+    if (mounted) toast(context, '${rows.length} row(s) copied as ${fmt.toUpperCase()}');
+  }
+
+  Widget _editBar() {
+    Widget b(IconData icon, String label, VoidCallback onTap) => InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 18, color: context.accent),
+              const SizedBox(width: 5),
+              Text(label, style: const TextStyle(fontSize: 13)),
+            ]),
+          ),
+        );
+    return SizedBox(
+      height: 42,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        children: [
+          b(Icons.content_paste, 'Paste', _pasteText),
+          b(Icons.copy, 'Copy', _copyText),
+          b(Icons.content_cut, 'Cut', _cutText),
+          b(Icons.select_all, 'Select all', _selectAll),
+          b(Icons.delete_sweep_outlined, 'Clear', _clearText),
+        ],
+      ),
+    );
+  }
+
   Future<void> _history() async {
     final h = await Prefs.sqlHistory();
     if (!mounted) return;
@@ -217,10 +332,24 @@ class _SqlEditorPaneState extends State<SqlEditorPane> with AutomaticKeepAliveCl
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-            child: Text('${r['count']} row(s)${r['truncated'] == true ? ' (limited to 1000)' : ''}  -  $ms', style: const TextStyle(fontWeight: FontWeight.w600)),
+            padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
+            child: Row(children: [
+              Expanded(
+                child: Text('${r['count']} row(s)${r['truncated'] == true ? ' (limited to 1000)' : ''}  -  $ms', style: const TextStyle(fontWeight: FontWeight.w600)),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Copy result',
+                icon: const Icon(Icons.copy_all_outlined),
+                onSelected: (f) => _copyResult(cols, rows, f),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'csv', child: Text('Copy as CSV')),
+                  PopupMenuItem(value: 'tsv', child: Text('Copy as TSV (for sheets)')),
+                  PopupMenuItem(value: 'json', child: Text('Copy as JSON')),
+                ],
+              ),
+            ]),
           ),
-          SizedBox(height: h, child: DataGrid(columns: cols, rows: rows)),
+          SizedBox(height: h, child: DataGrid(columns: cols, rows: rows, onLongPressCell: (rr, cc) => _copyCell(rows[rr][cc]))),
         ],
       ),
     );
@@ -257,6 +386,7 @@ class _SqlEditorPaneState extends State<SqlEditorPane> with AutomaticKeepAliveCl
             ),
           ]),
         ),
+        _editBar(),
         Container(
           margin: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(color: const Color(0xFF14121F), borderRadius: BorderRadius.circular(12)),

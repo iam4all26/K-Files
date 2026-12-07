@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/api.dart';
 import '../../core/db_api.dart';
@@ -109,6 +110,19 @@ class _BrowseTabState extends State<BrowseTab> with AutomaticKeepAliveClientMixi
       setState(() {});
       toast(context, 'Saved');
     }
+  }
+
+  Future<void> _copyCell(int r, int c) async {
+    final rows = _rows;
+    if (r >= rows.length || c >= rows[r].length) return;
+    final v = rows[r][c];
+    if (v == null) {
+      toast(context, 'This cell is NULL');
+      return;
+    }
+    final text = '$v';
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) toast(context, text.length >= 1000 ? 'Copied (long values are shortened in this grid)' : 'Copied');
   }
 
   Future<void> _startEdit(int r, int c) async {
@@ -327,6 +341,7 @@ class _BrowseTabState extends State<BrowseTab> with AutomaticKeepAliveClientMixi
                   ? const Center(child: Text('No rows'))
                   : DataGrid(
                       onDoubleTapCell: _startEdit,
+                      onLongPressCell: _copyCell,
                       editRow: _editR,
                       editCol: _editC,
                       editController: _editCtl,

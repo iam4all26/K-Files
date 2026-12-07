@@ -14,6 +14,7 @@ class DataGrid extends StatelessWidget {
   final Set<int>? selected;
   final ValueChanged<int>? onTapRow;
   final void Function(int row, int col)? onDoubleTapCell;
+  final void Function(int row, int col)? onLongPressCell;
 
   // A cell being edited in place (a text box replaces the cell).
   final int? editRow;
@@ -34,6 +35,7 @@ class DataGrid extends StatelessWidget {
     this.selected,
     this.onTapRow,
     this.onDoubleTapCell,
+    this.onLongPressCell,
     this.editRow,
     this.editCol,
     this.editController,
@@ -66,6 +68,7 @@ class DataGrid extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTapRow == null ? null : () => onTapRow!(r),
       onDoubleTap: onDoubleTapCell == null ? null : () => onDoubleTapCell!(r, c),
+      onLongPress: onLongPressCell == null ? null : () => onLongPressCell!(r, c),
       child: SizedBox(
         width: width,
         height: 40,
