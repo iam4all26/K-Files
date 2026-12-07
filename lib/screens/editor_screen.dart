@@ -209,6 +209,26 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
+  Future<void> _copyAll() async {
+    final t = _ctl.text;
+    if (t.isEmpty) {
+      toast(context, 'Nothing to copy');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: t));
+    if (!mounted) return;
+    toast(context, _more ? 'Copied the loaded part of the file (${t.length} characters)' : 'Copied all (${t.length} characters)');
+  }
+
+  Future<void> _copySelection() async {
+    final sel = _ctl.selection;
+    final t = _ctl.text;
+    if (!sel.isValid || sel.isCollapsed || sel.end > t.length) return;
+    await Clipboard.setData(ClipboardData(text: t.substring(sel.start, sel.end)));
+    if (!mounted) return;
+    toast(context, 'Copied selection');
+  }
+
   Future<void> _toggleWrap() async {
     setState(() => _wrap = !_wrap);
     Prefs.saveEditorWrap(_wrap);
@@ -758,12 +778,16 @@ class _EditorScreenState extends State<EditorScreen> {
               onSelected: (v) {
                 if (v == 'lint') _lint();
                 if (v == 'minify') _formatJson(minify: true);
+                if (v == 'copyall') _copyAll();
+                if (v == 'copysel') _copySelection();
                 if (v == 'plus') setState(() => _font = math.min(24.0, _font + 1));
                 if (v == 'minus') setState(() => _font = math.max(9.0, _font - 1));
               },
               itemBuilder: (_) => [
                 if (isPhp) const PopupMenuItem(value: 'lint', child: Text('Check syntax (saved file)')),
                 if (_isJson && !_ro) const PopupMenuItem(value: 'minify', child: Text('Minify JSON')),
+                const PopupMenuItem(value: 'copyall', child: Text('Copy all')),
+                if (_ctl.selection.isValid && !_ctl.selection.isCollapsed) const PopupMenuItem(value: 'copysel', child: Text('Copy selection')),
                 const PopupMenuItem(value: 'plus', child: Text('Larger text')),
                 const PopupMenuItem(value: 'minus', child: Text('Smaller text')),
               ],

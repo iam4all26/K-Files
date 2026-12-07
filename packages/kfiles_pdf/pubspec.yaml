@@ -1,0 +1,19 @@
+name: kfiles_pdf
+description: Shows PDF pages with Android's built-in PdfRenderer for K-Files.
+version: 0.0.1
+publish_to: 'none'
+
+environment:
+  sdk: ^3.3.0
+  flutter: '>=3.19.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.kfiles.pdf
+        pluginClass: PdfPlugin

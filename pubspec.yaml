@@ -20,6 +20,8 @@ dependencies:
   video_player: ^2.9.2
   local_auth: ^3.0.2
   crypto: ^3.0.3
+  kfiles_pdf:
+    path: packages/kfiles_pdf
 
 flutter:
   uses-material-design: true
