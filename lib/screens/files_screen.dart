@@ -55,6 +55,8 @@ class _Act {
 }
 
 class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientMixin {
+  final ScrollController _crumbSc = ScrollController();
+  String? _crumbFor;
   @override
   bool get wantKeepAlive => true;
 
@@ -145,6 +147,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     AppLock.I.removeListener(_onLock);
     _searchCtl.dispose();
     _scroll.dispose();
+    _crumbSc.dispose();
     super.dispose();
   }
 
@@ -1427,7 +1430,17 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
 
   Widget _breadcrumb() {
     final segs = pathSegments(cwd);
-    return SingleChildScrollView(
+    if (_crumbFor != cwd) {
+      _crumbFor = cwd;
+      // A deep path scrolls so the newest folder is in view.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_crumbSc.hasClients) _crumbSc.jumpTo(_crumbSc.position.maxScrollExtent);
+      });
+    }
+    return SizedBox(
+      width: double.infinity,
+      child: SingleChildScrollView(
+      controller: _crumbSc,
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
@@ -1443,6 +1456,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
             ),
           ],
         ],
+      ),
       ),
     );
   }

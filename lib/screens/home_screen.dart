@@ -6,6 +6,8 @@ import '../core/models.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'db/database_manager_screen.dart';
+import 'editor_screen.dart';
+import '../ui/dialogs.dart';
 
 class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenFiles;
@@ -23,6 +25,52 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _refresh();
+  }
+
+  bool _noting = false;
+  static const String _noteDir = 'custom txt';
+
+  /// Makes an empty note in the "custom txt" folder at the root and opens it in the editor.
+  Future<void> _quickNote() async {
+    if (_noting) return;
+    setState(() => _noting = true);
+    try {
+      try {
+        await ApiClient.I.mkdir('.', _noteDir);
+      } on ApiException catch (e) {
+        if (e.auth) rethrow; // any other failure is most likely "already exists"; creating the file tells if not
+      }
+      final n = DateTime.now();
+      String two(int v) => v.toString().padLeft(2, '0');
+      final name = 'note_${n.year}-${two(n.month)}-${two(n.day)}_${two(n.hour)}-${two(n.minute)}-${two(n.second)}.txt';
+      await ApiClient.I.mkfile(_noteDir, name);
+      var entry = FileEntry(name: name, path: '$_noteDir/$name', ext: 'txt');
+      try {
+        final l = await ApiClient.I.list(_noteDir);
+        for (final x in l.entries) {
+          if (x.name == name) entry = x;
+        }
+      } catch (_) {}
+      if (!mounted) return;
+      final e = entry;
+      Workspace.I
+          .open<void>(context, key: 'edit:${e.path}', title: e.name, icon: Icons.edit_note_outlined, builder: (_) => EditorScreen(entry: e, partial: false))
+          .then((_) => _dropIfEmpty(e));
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    } finally {
+      if (mounted) setState(() => _noting = false);
+    }
+  }
+
+  /// A note that was never written to is removed, so empty notes do not pile up.
+  Future<void> _dropIfEmpty(FileEntry e) async {
+    try {
+      final l = await ApiClient.I.list(_noteDir);
+      for (final x in l.entries) {
+        if (x.name == e.name && x.size == 0) await ApiClient.I.deleteForever([x.path]);
+      }
+    } catch (_) {}
   }
 
   Future<void> _refresh() async {
@@ -45,7 +93,15 @@ class _HomeScreenState extends State<HomeScreen> {
     final limit = (_stats['limit'] as num?)?.toDouble();
     final frac = (used != null && limit != null && limit > 0) ? (used / limit).clamp(0.0, 1.0).toDouble() : null;
     final host = Uri.tryParse(ApiClient.I.base)?.host ?? ApiClient.I.base;
-    return RefreshIndicator(
+    return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _noting ? null : _quickNote,
+        icon: _noting
+            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.note_add_outlined),
+        label: const Text('Quick note'),
+      ),
+      body: RefreshIndicator(
       onRefresh: _refresh,
       child: ListView(
         padding: EdgeInsets.zero,
@@ -151,6 +207,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }
