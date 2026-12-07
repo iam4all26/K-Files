@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/workspace.dart';
 import '../../core/api.dart';
 import '../../core/db_api.dart';
 import '../../core/models.dart';
@@ -119,7 +120,7 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
           IconButton(
             tooltip: 'SQL editor',
             icon: const Icon(Icons.terminal),
-            onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const SqlEditorScreen())),
+            onPressed: () => Workspace.I.open<void>(context, key: 'tool:sql', title: 'SQL', icon: Icons.terminal, builder: (_) => const SqlEditorScreen()),
           ),
           IconButton(
             tooltip: 'MySQL users',
@@ -203,7 +204,7 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
                               onSelected: (v) {
                                 final name = '${d['name']}';
                                 if (v == 'open') _open(name);
-                                if (v == 'sql') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SqlEditorScreen(db: name)));
+                                if (v == 'sql') Workspace.I.open<void>(context, key: 'tool:sql:$name', title: 'SQL $name', icon: Icons.terminal, builder: (_) => SqlEditorScreen(db: name));
                                 if (v == 'export') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ExportScreen(db: name)));
                                 if (v == 'import') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ImportScreen(db: name))).then((_) => _load());
                                 if (v == 'rename') _rename(name);

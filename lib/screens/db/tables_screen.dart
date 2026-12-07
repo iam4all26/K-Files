@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/workspace.dart';
 import '../../core/api.dart';
 import '../../core/db_api.dart';
 import '../../core/models.dart';
@@ -87,7 +88,7 @@ class _TablesScreenState extends State<TablesScreen> {
           IconButton(
             tooltip: 'SQL editor',
             icon: const Icon(Icons.terminal),
-            onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SqlEditorScreen(db: widget.db))),
+            onPressed: () => Workspace.I.open<void>(context, key: 'tool:sql:${widget.db}', title: 'SQL ${widget.db}', icon: Icons.terminal, builder: (_) => SqlEditorScreen(db: widget.db)),
           ),
           IconButton(
             tooltip: 'Export',

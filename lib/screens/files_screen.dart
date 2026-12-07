@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../core/workspace.dart';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -365,10 +366,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     if (isImageEntry(e)) {
       final imgs = _view.where(isImageEntry).toList();
       final at = imgs.indexWhere((x) => x.path == e.path);
-      await Navigator.push(
-        context,
-        MaterialPageRoute<void>(builder: (_) => ImageViewerScreen(images: imgs.isEmpty ? [e] : imgs, index: at < 0 ? 0 : at)),
-      );
+      Workspace.I.open<void>(context, key: 'img:${e.path}', title: e.name, icon: Icons.image_outlined, builder: (_) => ImageViewerScreen(images: imgs.isEmpty ? [e] : imgs, index: at < 0 ? 0 : at));
       return;
     }
     if (e.ext.toLowerCase() == 'pdf') {
@@ -377,17 +375,19 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     }
     final x = e.ext.toLowerCase();
     if (x == 'docx' || x == 'xlsx' || x == 'xlsm') {
-      final r = await Navigator.push<String>(context, MaterialPageRoute<String>(builder: (_) => DocPreviewScreen(entry: e)));
-      if (r == 'external' && mounted) await _download([e], open: true);
+      Workspace.I.open<String>(context, key: 'doc:${e.path}', title: e.name, icon: Icons.description_outlined, builder: (_) => DocPreviewScreen(entry: e)).then((r) {
+        if (r == 'external' && mounted) _download([e], open: true);
+      });
       return;
     }
     if (x == 'csv' || x == 'tsv') {
-      await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CsvPreviewScreen(entry: e)));
+      Workspace.I.open<void>(context, key: 'csv:${e.path}', title: e.name, icon: Icons.table_chart_outlined, builder: (_) => CsvPreviewScreen(entry: e));
       return;
     }
     if (x == 'ttf' || x == 'otf' || x == 'ttc') {
-      final r = await Navigator.push<String>(context, MaterialPageRoute<String>(builder: (_) => FontPreviewScreen(entry: e)));
-      if (r == 'external' && mounted) await _download([e], open: true);
+      Workspace.I.open<String>(context, key: 'font:${e.path}', title: e.name, icon: Icons.font_download_outlined, builder: (_) => FontPreviewScreen(entry: e)).then((r) {
+        if (r == 'external' && mounted) _download([e], open: true);
+      });
       return;
     }
     if (isTextEntry(e)) {
@@ -416,20 +416,22 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         if (!mounted) return;
         final x = e.ext.toLowerCase();
         if (x == 'md' || x == 'markdown') {
-          await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => MarkdownPreviewScreen(title: e.name, text: text)));
+          Workspace.I.open<void>(context, key: 'md:${e.path}', title: e.name, icon: Icons.article_outlined, builder: (_) => MarkdownPreviewScreen(title: e.name, text: text));
         } else {
-          await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => HtmlPreviewScreen(title: e.name, html: text)));
+          Workspace.I.open<void>(context, key: 'html:${e.path}', title: e.name, icon: Icons.code, builder: (_) => HtmlPreviewScreen(title: e.name, html: text));
         }
       });
 
   Future<void> _openPdf(FileEntry e) async {
-    final r = await Navigator.push<String>(context, MaterialPageRoute<String>(builder: (_) => PdfViewerScreen(entry: e)));
-    if (r == 'external' && mounted) await _download([e], open: true);
+    Workspace.I.open<String>(context, key: 'pdf:${e.path}', title: e.name, icon: Icons.picture_as_pdf_outlined, builder: (_) => PdfViewerScreen(entry: e)).then((r) {
+      if (r == 'external' && mounted) _download([e], open: true);
+    });
   }
 
   Future<void> _play(FileEntry e) async {
-    final r = await Navigator.push<String>(context, MaterialPageRoute<String>(builder: (_) => MediaPlayerScreen(entry: e)));
-    if (r == 'download' && mounted) await _download([e], open: true);
+    Workspace.I.open<String>(context, key: 'media:${e.path}', title: e.name, icon: Icons.play_circle_outline, builder: (_) => MediaPlayerScreen(entry: e)).then((r) {
+      if (r == 'download' && mounted) _download([e], open: true);
+    });
   }
 
   Future<void> _copyToPublic(String path) async {
@@ -444,8 +446,9 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
 
   Future<void> _edit(FileEntry e) async {
     final big = e.size > 5242880; // over 5 MB: show the first part only, read-only
-    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => EditorScreen(entry: e, partial: big)));
-    if (mounted) await _refresh();
+    Workspace.I.open<void>(context, key: 'edit:${e.path}', title: e.name, icon: Icons.edit_note_outlined, builder: (_) => EditorScreen(entry: e, partial: big)).then((_) {
+      if (mounted) _refresh();
+    });
   }
 
   Future<void> _openSearch(String q) async {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/workspace.dart';
 import '../core/api.dart';
 import '../core/storage.dart';
 import '../main.dart';
@@ -23,7 +24,7 @@ class ToolsScreen extends StatelessWidget {
             icon: Icons.storage_outlined,
             title: 'Database Manager',
             subtitle: 'Databases, tables, SQL and users',
-            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const DatabaseManagerScreen())),
+            onTap: () => Workspace.I.open<void>(context, key: 'tool:db', title: 'Database', icon: Icons.storage_outlined, builder: (_) => const DatabaseManagerScreen()),
           ),
           const ComingSoonCard(icon: Icons.event_repeat_outlined, title: 'Cron Jobs', subtitle: 'M-Cron'),
           const ComingSoonCard(icon: Icons.language, title: 'Domains', subtitle: 'M-Domains'),

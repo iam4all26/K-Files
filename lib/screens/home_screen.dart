@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/workspace.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/theme.dart';
@@ -133,7 +134,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: const Color(0xFF0F766E),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   child: ListTile(
-                    onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const DatabaseManagerScreen())),
+                    onTap: () => Workspace.I.open<void>(context, key: 'tool:db', title: 'Database', icon: Icons.storage_outlined, builder: (_) => const DatabaseManagerScreen()),
                     leading: const Icon(Icons.storage, color: Color(0xFF5EEAD4), size: 34),
                     title: const Text('Database Manager', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
                     subtitle: const Text('Tables, SQL, import and export', style: TextStyle(color: Colors.white70)),
