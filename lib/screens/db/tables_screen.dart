@@ -137,12 +137,14 @@ class _TablesScreenState extends State<TablesScreen> {
                                         if (v == 'browse') _open('${t['name']}');
                                         if (v == 'structure') _open('${t['name']}', tab: 1);
                                         if (v == 'sql') _open('${t['name']}', tab: 2);
+                                        if (v == 'export') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ExportScreen(db: widget.db, table: '${t['name']}')));
                                         if (v == 'optimize' || v == 'rename' || v == 'empty' || v == 'truncate' || v == 'drop') _op(t, v);
                                       },
                                       itemBuilder: (_) => [
                                         const PopupMenuItem(value: 'browse', child: Text('Browse')),
                                         const PopupMenuItem(value: 'structure', child: Text('Structure')),
                                         const PopupMenuItem(value: 'sql', child: Text('SQL')),
+                                        const PopupMenuItem(value: 'export', child: Text('Export')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'optimize', child: Text('Optimize')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'rename', child: Text('Rename')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'empty', child: Text('Empty (delete all rows)')),

@@ -6,6 +6,7 @@ import '../../core/db_api.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/theme.dart';
 import 'db_widgets.dart';
+import 'export_screen.dart';
 import 'row_editor_screen.dart';
 import 'sql_editor_screen.dart';
 
@@ -23,6 +24,13 @@ class TableScreen extends StatelessWidget {
       child: Scaffold(
         appBar: AppBar(
           title: Text(table, overflow: TextOverflow.ellipsis),
+          actions: [
+            IconButton(
+              tooltip: 'Export this table',
+              icon: const Icon(Icons.file_download_outlined),
+              onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ExportScreen(db: db, table: table))),
+            ),
+          ],
           bottom: const TabBar(
             indicatorColor: kYellow,
             labelColor: Colors.white,

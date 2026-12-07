@@ -11,7 +11,9 @@ import 'mask_review_screen.dart';
 
 class ExportScreen extends StatefulWidget {
   final String db;
-  const ExportScreen({super.key, required this.db});
+  /// When set, only this table is ticked at the start (the person can still add more).
+  final String? table;
+  const ExportScreen({super.key, required this.db, this.table});
 
   @override
   State<ExportScreen> createState() => _ExportScreenState();
@@ -52,7 +54,7 @@ class _ExportScreenState extends State<ExportScreen> {
         _tables = t.map((e) => '${e['name']}').toList();
         _sel
           ..clear()
-          ..addAll(_tables);
+          ..addAll(widget.table != null && _tables.contains(widget.table) ? [widget.table!] : _tables);
         _loading = false;
       });
     } catch (e) {
