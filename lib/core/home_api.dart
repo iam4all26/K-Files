@@ -143,7 +143,7 @@ class HomeData {
   }
 
   /// [fresh] makes the server count the files again instead of using its 10 minute cache.
-  static Future<HomeData> load({bool fresh = false}) async {
+  static Future<HomeData> fetch({bool fresh = false}) async {
     final j = ApiClient.I.ok(await ApiClient.I.post('stats', {'fresh': fresh ? '1' : '0'}, 0, 'home_actions.php'));
     return HomeData.fromJson(j);
   }

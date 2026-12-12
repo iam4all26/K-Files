@@ -98,7 +98,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _refresh({bool fresh = false}) async {
     try {
-      final d = await HomeData.load(fresh: fresh);
+      final d = await HomeData.fetch(fresh: fresh);
       if (mounted) {
         setState(() {
           _d = d;
