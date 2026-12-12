@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/workspace.dart';
 import 'cron/cron_screen.dart';
+import 'domains/domains_screen.dart';
 import '../core/api.dart';
 import '../core/storage.dart';
 import '../main.dart';
@@ -33,7 +34,12 @@ class ToolsScreen extends StatelessWidget {
             subtitle: 'Scheduled tasks on your hosting',
             onTap: () => Workspace.I.open<void>(context, key: 'tool:cron', title: 'Cron Jobs', icon: Icons.event_repeat_outlined, builder: (_) => const CronScreen()),
           ),
-          const ComingSoonCard(icon: Icons.language, title: 'Domains', subtitle: 'M-Domains'),
+          LiveToolCard(
+            icon: Icons.language,
+            title: 'Domains',
+            subtitle: 'Domains, subdomains, aliases and redirects',
+            onTap: () => Workspace.I.open<void>(context, key: 'tool:domains', title: 'Domains', icon: Icons.language, builder: (_) => const DomainsScreen()),
+          ),
           const ComingSoonCard(icon: Icons.merge_type, title: 'Git', subtitle: 'M-Git'),
           const ComingSoonCard(icon: Icons.restore_page_outlined, title: 'Restore', subtitle: 'M-Restore'),
           const ComingSoonCard(icon: Icons.fact_check_outlined, title: 'System Check', subtitle: 'Server health'),

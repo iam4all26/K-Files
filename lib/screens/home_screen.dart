@@ -13,6 +13,7 @@ import '../ui/theme.dart';
 import 'cron/cron_screen.dart';
 import 'db/database_manager_screen.dart';
 import 'db/tables_screen.dart';
+import 'domains/domains_screen.dart';
 import 'editor_screen.dart';
 
 /// The dashboard. Same sections, colours and order as the website homepage.
@@ -193,6 +194,9 @@ class _HomeScreenState extends State<HomeScreen> {
   void _openCron({bool create = false}) => Workspace.I.open<void>(context,
       key: 'tool:cron', title: 'Cron Jobs', icon: Icons.event_repeat_outlined, builder: (_) => CronScreen(newJob: create));
 
+  void _openDomains({bool add = false}) => Workspace.I.open<void>(context,
+      key: 'tool:domains', title: 'Domains', icon: Icons.language, builder: (_) => DomainsScreen(addOnOpen: add));
+
   FileEntry _entry(HomeFile f) {
     final i = f.name.lastIndexOf('.');
     return FileEntry(name: f.name, path: f.path, ext: i > 0 ? f.name.substring(i + 1).toLowerCase() : '', size: f.size, mtime: f.mtime);
@@ -350,7 +354,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _stat(w, Icons.folder_outlined, _cBrand, 'Total Files', d == null ? dots : (d.hasFiles ? _num(d.filesTotal) : '-'),
             d != null && d.hasFiles ? '+${_num(d.filesNew30)} changed this month${d.filesPartial ? ' (partial scan)' : ''}' : '', widget.onOpenFiles),
         _stat(w, Icons.storage, _cBlue, 'Databases', d == null ? dots : (d.dbOk ? _num(d.dbCount) : '-'), d == null ? '' : (d.dbOk ? '${_sz(d.dbBytes)} total' : err), _openDb),
-        _stat(w, Icons.language, const Color(0xFF6C4CF0), 'Domains', d == null ? dots : (d.domains != null ? _num(d.domains!) : '-'), d == null ? '' : (d.domains != null ? d.domainsMain : 'cPanel not linked'), () => _soon('Domains')),
+        _stat(w, Icons.language, const Color(0xFF6C4CF0), 'Domains', d == null ? dots : (d.domains != null ? _num(d.domains!) : '-'), d == null ? '' : (d.domains != null ? d.domainsMain : 'cPanel not linked'), _openDomains),
         _stat(w, Icons.schedule, _cGreen, 'Cron Jobs', d == null ? dots : (d.cron != null ? _num(d.cron!) : '-'), d == null ? '' : (d.cron != null ? 'scheduled tasks' : 'cPanel not linked'), _openCron),
         _stat(w, Icons.cloud_upload, const Color(0xFFF5A300), 'Backups', d == null ? dots : (d.backups != null ? _num(d.backups!) : '-'),
             d == null || d.backups == null ? '' : (d.backupsLast > 0 ? 'Last: ${_when(d.backupsLast)}' : 'No backup yet'), () => widget.onOpenTab(3)),
@@ -637,7 +641,7 @@ class _HomeScreenState extends State<HomeScreen> {
         return Wrap(spacing: 12, runSpacing: 12, children: [
           tile(w, Icons.folder_outlined, 'File Manager', _cBrand, Colors.white, widget.onOpenFiles),
           tile(w, Icons.storage, 'Create Database', _cBlue, Colors.white, () => _openDb(create: true)),
-          tile(w, Icons.language, 'Add Domain', const Color(0xFF16B36E), Colors.white, () => _soon('Domains')),
+          tile(w, Icons.language, 'Add Domain', const Color(0xFF16B36E), Colors.white, () => _openDomains(add: true)),
           tile(w, Icons.schedule, 'New Cron Job', const Color(0xFFFBC400), const Color(0xFF1C1C28), () => _openCron(create: true)),
           tile(w, Icons.cloud_upload, 'Backup Now', const Color(0xFFFFD6DC), const Color(0xFFD6263F), () => widget.onOpenTab(3)),
           tile(w, Icons.settings, 'System Check', const Color(0xFFE3DCFF), _cBrand, () => _soon('System Check')),

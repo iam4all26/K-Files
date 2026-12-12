@@ -19,7 +19,18 @@ class _ShellState extends State<Shell> {
   final Workspace _ws = Workspace.I;
 
   @override
+  void initState() {
+    super.initState();
+    _ws.openFolderHook = (dir) {
+      if (!mounted) return;
+      setState(() => _tab = 1);
+      _filesKey.currentState?.goTo(dir);
+    };
+  }
+
+  @override
   void dispose() {
+    _ws.openFolderHook = null;
     _ws.clear();
     super.dispose();
   }

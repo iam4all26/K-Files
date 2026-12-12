@@ -24,6 +24,14 @@ class Workspace extends ChangeNotifier {
   static const int maxTabs = 8;
 
   final List<WorkTab> tabs = [];
+
+  /// Set by the main shell: switch to the Files tab and show this folder.
+  void Function(String dir)? openFolderHook;
+
+  void openFolder(String dir) {
+    showMain();
+    openFolderHook?.call(dir);
+  }
   int activeId = 0; // 0 = the main screens (Home, Files, Tools, Backups, More)
   int _next = 1;
 
