@@ -120,6 +120,32 @@ class DbApi {
       _call('user_password', {'user': user, 'host': host, 'password': password, 'hashed': '1'});
   static Future<void> userDelete(String user, String host) async => _call('user_delete', {'user': user, 'host': host});
 
+  // table structure
+  static Future<Map<String, dynamic>> charsets() async => Map<String, dynamic>.from((await _call('charsets'))['data'] as Map);
+
+  static Future<String> createTable(String db, String name, List<Map<String, dynamic>> cols, Map<String, dynamic> opts) async =>
+      '${(await _call('create_table', {'db': db, 'name': name, 'cols': jsonEncode(cols), 'opts': jsonEncode(opts)}))['sql']}';
+
+  /// mode: add, change or drop. [old] is the current column name (change, drop). [pos]: '', FIRST or AFTER (with [after]).
+  static Future<void> alterColumn(String db, String table, String mode, Map<String, dynamic> col,
+          {String old = '', String pos = '', String after = ''}) async =>
+      _call('alter_column', {'db': db, 'table': table, 'mode': mode, 'col': jsonEncode(col), 'old': old, 'pos': pos, 'after': after});
+
+  static Future<void> indexAdd(String db, String table, String kind, String name, List<String> cols) async =>
+      _call('index_add', {'db': db, 'table': table, 'kind': kind, 'name': name, 'cols': jsonEncode(cols)});
+  static Future<void> indexDrop(String db, String table, String name) async => _call('index_drop', {'db': db, 'table': table, 'name': name});
+  static Future<void> fkAdd(String db, String table, Map<String, dynamic> fk) async =>
+      _call('fk_add', {'db': db, 'table': table, 'fk': jsonEncode(fk)});
+  static Future<void> fkDrop(String db, String table, String name) async => _call('fk_drop', {'db': db, 'table': table, 'name': name});
+
+  /// op: drop, drop_view, empty, optimize, repair, analyze, check. Returns the server's result rows (maintenance ops).
+  static Future<List<Map<String, dynamic>>> bulk(String db, List<String> tables, String op) async =>
+      _list((await _call('bulk', {'db': db, 'tables': jsonEncode(tables), 'op': op}))['data']);
+
+  /// table_op with a result (optimize, repair, analyze, check return rows).
+  static Future<List<Map<String, dynamic>>> tableOpRows(String db, String table, String op, [Map<String, dynamic> args = const {}]) async =>
+      _list((await _call('table_op', {'db': db, 'table': table, 'op': op, 'args': jsonEncode(args)}))['data']);
+
   // ------------------------------------------------------------ export
 
   static String _uid() {

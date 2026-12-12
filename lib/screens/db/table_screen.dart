@@ -8,6 +8,7 @@ import '../../ui/theme.dart';
 import 'db_widgets.dart';
 import 'export_screen.dart';
 import 'row_editor_screen.dart';
+import 'structure_editor.dart';
 import 'sql_editor_screen.dart';
 
 class TableScreen extends StatelessWidget {
@@ -453,6 +454,77 @@ class _StructureTabState extends State<StructureTab> with AutomaticKeepAliveClie
 
   Widget _title(String t) => Padding(padding: const EdgeInsets.fromLTRB(4, 16, 4, 6), child: Text(t, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)));
 
+  Widget _head(String t, {VoidCallback? onAdd, String addLabel = 'Add'}) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 12, 0, 2),
+        child: Row(children: [
+          Expanded(child: Text(t, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16))),
+          if (onAdd != null) TextButton.icon(onPressed: onAdd, icon: const Icon(Icons.add, size: 18), label: Text(addLabel)),
+        ]),
+      );
+
+  Future<void> _run(Future<void> Function() f) async {
+    try {
+      await f();
+      await _load();
+    } catch (e) {
+      if (mounted) await showError(context, e);
+    }
+  }
+
+  Future<void> _addColumn(List<String> names, {String? after}) async {
+    final r = await Navigator.push<Map<String, dynamic>>(
+      context,
+      MaterialPageRoute<Map<String, dynamic>>(
+        builder: (_) => ColumnEditorScreen(title: 'Add column', others: names, showIndex: true, showPlacement: true, afterColumn: after),
+      ),
+    );
+    if (r == null || !mounted) return;
+    await _run(() => DbApi.alterColumn(widget.db, widget.table, 'add', Map<String, dynamic>.from(r['col'] as Map), pos: '${r['pos']}', after: '${r['after']}'));
+  }
+
+  Future<void> _editColumn(Map<String, dynamic> c, List<String> names) async {
+    final old = '${c['Field']}';
+    final r = await Navigator.push<Map<String, dynamic>>(
+      context,
+      MaterialPageRoute<Map<String, dynamic>>(
+        builder: (_) => ColumnEditorScreen(title: 'Edit column', initial: columnFromShow(c), others: names.where((n) => n != old).toList(), showPlacement: true),
+      ),
+    );
+    if (r == null || !mounted) return;
+    await _run(() => DbApi.alterColumn(widget.db, widget.table, 'change', Map<String, dynamic>.from(r['col'] as Map), old: old, pos: '${r['pos']}', after: '${r['after']}'));
+  }
+
+  Future<void> _dropColumn(Map<String, dynamic> c) async {
+    final name = '${c['Field']}';
+    final ok = await confirmDialog(context, 'Delete column', 'Column "$name" and all the data in it will be deleted permanently. This cannot be undone.', action: 'Delete', danger: true);
+    if (!ok || !mounted) return;
+    await _run(() => DbApi.alterColumn(widget.db, widget.table, 'drop', <String, dynamic>{}, old: name));
+  }
+
+  Future<void> _addIndex(List<String> names) async {
+    final r = await showIndexDialog(context, names);
+    if (r == null || !mounted) return;
+    await _run(() => DbApi.indexAdd(widget.db, widget.table, '${r['kind']}', '${r['name']}', List<String>.from(r['cols'] as List)));
+  }
+
+  Future<void> _dropIndex(String name) async {
+    final ok = await confirmDialog(context, 'Delete index', 'Index "$name" will be deleted. The data stays, lookups may become slower.', action: 'Delete', danger: true);
+    if (!ok || !mounted) return;
+    await _run(() => DbApi.indexDrop(widget.db, widget.table, name));
+  }
+
+  Future<void> _addFk(List<String> names) async {
+    final r = await showDialog<Map<String, dynamic>>(context: context, builder: (_) => FkDialog(db: widget.db, table: widget.table, cols: names));
+    if (r == null || !mounted) return;
+    await _run(() => DbApi.fkAdd(widget.db, widget.table, r));
+  }
+
+  Future<void> _dropFk(String name) async {
+    final ok = await confirmDialog(context, 'Delete relation', 'Relation "$name" will be deleted.', action: 'Delete', danger: true);
+    if (!ok || !mounted) return;
+    await _run(() => DbApi.fkDrop(widget.db, widget.table, name));
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -463,10 +535,12 @@ class _StructureTabState extends State<StructureTab> with AutomaticKeepAliveClie
     final cols = l(s['columns']);
     final idx = l(s['indexes']);
     final fks = l(s['fks']);
+    final editable = s['view'] != true;
+    final names = [for (final c in cols) '${c['Field']}'];
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        _title('Columns (${cols.length})'),
+        _head('Columns (${cols.length})', onAdd: editable ? () => _addColumn(names) : null, addLabel: 'Add column'),
         for (final c in cols)
           Card(
             elevation: 0,
@@ -481,6 +555,20 @@ class _StructureTabState extends State<StructureTab> with AutomaticKeepAliveClie
                     if ('${c['Key']}' == 'PRI') const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.vpn_key, size: 16, color: kYellow)),
                     Expanded(child: Text('${c['Field']}', style: const TextStyle(fontWeight: FontWeight.w600))),
                     Text('${c['Type']}', style: TextStyle(color: context.muted, fontFamily: 'JetBrainsMono', fontSize: 12)),
+                    if (editable)
+                      PopupMenuButton<String>(
+                        padding: EdgeInsets.zero,
+                        onSelected: (v) {
+                          if (v == 'edit') _editColumn(c, names);
+                          if (v == 'after') _addColumn(names, after: '${c['Field']}');
+                          if (v == 'drop') _dropColumn(c);
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'edit', child: Text('Edit column')),
+                          PopupMenuItem(value: 'after', child: Text('Add column after this')),
+                          PopupMenuItem(value: 'drop', child: Text('Delete column')),
+                        ],
+                      ),
                   ]),
                   Wrap(children: [
                     _chip(context, '${c['Null']}' == 'YES' ? 'NULL' : 'NOT NULL'),
@@ -494,7 +582,7 @@ class _StructureTabState extends State<StructureTab> with AutomaticKeepAliveClie
               ),
             ),
           ),
-        _title('Indexes (${idx.length})'),
+        _head('Indexes (${idx.length})', onAdd: editable ? () => _addIndex(names) : null, addLabel: 'Add index'),
         if (idx.isEmpty) Padding(padding: const EdgeInsets.all(4), child: Text('No indexes', style: TextStyle(color: context.muted))),
         for (final i in idx)
           ListTile(
@@ -502,14 +590,16 @@ class _StructureTabState extends State<StructureTab> with AutomaticKeepAliveClie
             leading: Icon(Icons.key, color: context.accent, size: 20),
             title: Text('${i['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text('${(i['cols'] as List?)?.join(', ') ?? ''}  -  ${i['unique'] == true ? 'unique' : 'not unique'}  -  ${i['type']}'),
+            trailing: editable ? IconButton(tooltip: 'Delete index', icon: const Icon(Icons.delete_outline, size: 20), onPressed: () => _dropIndex('${i['name']}')) : null,
           ),
-        if (fks.isNotEmpty) _title('Relations (${fks.length})'),
+        if (fks.isNotEmpty || editable) _head('Relations (${fks.length})', onAdd: editable ? () => _addFk(names) : null, addLabel: 'Add relation'),
         for (final f in fks)
           ListTile(
             dense: true,
             leading: Icon(Icons.link, color: context.accent, size: 20),
             title: Text('${f['col']}  ->  ${f['rtbl']}.${f['rcol']}', style: const TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text('${f['name']}  -  on update ${f['upd']}, on delete ${f['del']}'),
+            trailing: editable ? IconButton(tooltip: 'Delete relation', icon: const Icon(Icons.delete_outline, size: 20), onPressed: () => _dropFk('${f['name']}')) : null,
           ),
         _title('Create statement'),
         Container(

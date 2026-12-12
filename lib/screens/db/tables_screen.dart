@@ -10,6 +10,7 @@ import 'db_widgets.dart';
 import 'export_screen.dart';
 import 'import_screen.dart';
 import 'sql_editor_screen.dart';
+import 'structure_editor.dart';
 import 'table_screen.dart';
 
 class TablesScreen extends StatefulWidget {
@@ -25,6 +26,8 @@ class _TablesScreenState extends State<TablesScreen> {
   bool _loading = true;
   String? _error;
   final TextEditingController _search = TextEditingController();
+  bool _selMode = false;
+  final Set<String> _sel = {};
 
   @override
   void initState() {
@@ -77,12 +80,249 @@ class _TablesScreenState extends State<TablesScreen> {
         await _load();
       });
 
+  bool _viewName(String n) => _tables.any((t) => '${t['name']}' == n && _isView(t));
+
+  void _toggle(String n) => setState(() {
+        if (!_sel.remove(n)) _sel.add(n);
+      });
+
+  void _endSelect() => setState(() {
+        _selMode = false;
+        _sel.clear();
+      });
+
+  Future<void> _showMaintenance(List<Map<String, dynamic>> rows) async {
+    final lines = [for (final r in rows) '${r['Table']}: ${r['Msg_type']} - ${r['Msg_text']}'];
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Result'),
+        content: SizedBox(width: double.maxFinite, child: SingleChildScrollView(child: SelectableText(lines.join('\n'), style: const TextStyle(fontSize: 13)))),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+      ),
+    );
+  }
+
+  Future<void> _bulk(String op) => _guard(() async {
+        final names = _sel.toList();
+        if (names.isEmpty) return;
+        final views = names.where(_viewName).toList();
+        final tabs = names.where((n) => !_viewName(n)).toList();
+        if (op == 'drop' || op == 'empty') {
+          final what = op == 'drop' ? 'Delete' : 'Empty';
+          final msg = op == 'drop' ? 'The ${names.length} selected item(s) will be deleted permanently. This cannot be undone.' : 'All rows in the selected tables will be deleted. This cannot be undone.';
+          final ok = await confirmDialog(context, '$what ${names.length} item(s)?', msg, action: what, danger: true);
+          if (!ok) return;
+        }
+        var res = <Map<String, dynamic>>[];
+        if (op == 'drop') {
+          if (tabs.isNotEmpty) await DbApi.bulk(widget.db, tabs, 'drop');
+          if (views.isNotEmpty) await DbApi.bulk(widget.db, views, 'drop_view');
+        } else {
+          if (tabs.isEmpty) {
+            if (mounted) toast(context, 'Views have nothing to $op.');
+            return;
+          }
+          res = await DbApi.bulk(widget.db, tabs, op);
+        }
+        if (mounted) _endSelect();
+        await _load();
+        if (!mounted) return;
+        if (res.isNotEmpty) {
+          await _showMaintenance(res);
+        } else {
+          toast(context, 'Done');
+        }
+      });
+
+  void _exportSelected() {
+    final names = _sel.where((n) => !_viewName(n)).toList();
+    if (names.isEmpty) {
+      toast(context, 'Select at least one table.');
+      return;
+    }
+    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ExportScreen(db: widget.db, tables: names)));
+  }
+
+  Widget _bulkBtn(IconData icon, String label, VoidCallback onTap, {bool danger = false}) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        child: OutlinedButton.icon(
+          onPressed: _sel.isEmpty ? null : onTap,
+          icon: Icon(icon, size: 18, color: danger && _sel.isNotEmpty ? Colors.red.shade400 : null),
+          label: Text(label, style: TextStyle(color: danger && _sel.isNotEmpty ? Colors.red.shade400 : null)),
+        ),
+      );
+
+  Future<void> _copyTable(Map<String, dynamic> t) => _guard(() async {
+        final name = '${t['name']}';
+        final nameC = TextEditingController(text: '${name}_copy');
+        var data = true;
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, set) => AlertDialog(
+              title: const Text('Copy table'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(controller: nameC, autofocus: true, decoration: const InputDecoration(labelText: 'New table name')),
+                  SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Copy the rows too'), value: data, onChanged: (v) => set(() => data = v)),
+                ],
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Copy')),
+              ],
+            ),
+          ),
+        );
+        final to = nameC.text.trim();
+        nameC.dispose();
+        if (ok != true) return;
+        if (to.isEmpty) {
+          if (mounted) toast(context, 'Enter a name for the copy.');
+          return;
+        }
+        await DbApi.tableOp(widget.db, name, 'copy', {'to': to, 'to_db': widget.db, 'mode': data ? 'both' : 'structure'});
+        if (mounted) toast(context, 'Copied to "$to"');
+        await _load();
+      });
+
+  Future<void> _props(Map<String, dynamic> t) => _guard(() async {
+        var ch = <String, dynamic>{};
+        try {
+          ch = await DbApi.charsets();
+        } catch (_) {}
+        final engines = [for (final e in (ch['engines'] as List? ?? const [])) '$e'];
+        final colls = [for (final x in (ch['collations'] as List? ?? const [])) '${(x as Map)['n']}'];
+        final name = '${t['name']}';
+        var engine = '${t['engine'] ?? ''}';
+        final engine0 = engine;
+        var coll = '${t['coll'] ?? ''}';
+        final coll0 = coll;
+        final comment = TextEditingController(text: '${t['comment'] ?? ''}');
+        final comment0 = comment.text;
+        final ai = TextEditingController(text: t['ai'] == null ? '' : '${t['ai']}');
+        final ai0 = ai.text;
+        var convert = false;
+        if (!mounted) return;
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, set) => AlertDialog(
+              title: Text('Properties of $name'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    PickField(
+                      label: 'Engine',
+                      value: engine,
+                      onTap: () async {
+                        final r = await pickOne(ctx, 'Engine', [for (final e in engines) MapEntry(e, e)], engine);
+                        if (r != null) set(() => engine = r);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    PickField(
+                      label: 'Collation',
+                      value: coll,
+                      onTap: () async {
+                        final r = await pickOne(ctx, 'Collation', [for (final c in colls) MapEntry(c, c)], coll);
+                        if (r != null) set(() => coll = r);
+                      },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Convert the existing text columns too'),
+                      value: convert,
+                      onChanged: (v) => set(() => convert = v),
+                    ),
+                    TextField(controller: ai, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Next auto-increment value')),
+                    const SizedBox(height: 12),
+                    TextField(controller: comment, decoration: const InputDecoration(labelText: 'Comment')),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+              ],
+            ),
+          ),
+        );
+        final aiNow = ai.text.trim();
+        final commentNow = comment.text;
+        ai.dispose();
+        comment.dispose();
+        if (ok != true) return;
+        final args = <String, dynamic>{};
+        if (engine != engine0 && engine.isNotEmpty) args['engine'] = engine;
+        if (coll != coll0 && coll.isNotEmpty && !convert) args['collation'] = coll;
+        if (aiNow != ai0 && aiNow.isNotEmpty) args['ai'] = aiNow;
+        if (commentNow != comment0) args['comment'] = commentNow;
+        final doConvert = convert && coll != coll0 && coll.isNotEmpty;
+        if (args.isEmpty && !doConvert) {
+          if (mounted) toast(context, 'Nothing changed.');
+          return;
+        }
+        if (args.isNotEmpty) await DbApi.tableOp(widget.db, name, 'options', args);
+        if (doConvert) await DbApi.tableOp(widget.db, name, 'convert', {'collation': coll});
+        if (mounted) toast(context, 'Saved');
+        await _load();
+      });
+
+  PreferredSizeWidget _selBar() => AppBar(
+        leading: IconButton(icon: const Icon(Icons.close), onPressed: _endSelect),
+        title: Text('${_sel.length} selected'),
+        actions: [
+          IconButton(
+            tooltip: 'Select all',
+            icon: const Icon(Icons.select_all),
+            onPressed: () => setState(() {
+              _sel
+                ..clear()
+                ..addAll([for (final t in _tables) '${t['name']}']);
+            }),
+          ),
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
     final q = _search.text.trim().toLowerCase();
     final list = _tables.where((t) => q.isEmpty || '${t['name']}'.toLowerCase().contains(q)).toList();
     return Scaffold(
-      appBar: AppBar(
+      floatingActionButton: _selMode
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => Navigator.push<bool>(context, MaterialPageRoute<bool>(builder: (_) => CreateTableScreen(db: widget.db))).then((c) {
+                if (c == true) _load();
+              }),
+              icon: const Icon(Icons.add),
+              label: const Text('New table'),
+            ),
+      bottomNavigationBar: _selMode
+          ? SafeArea(
+              child: SizedBox(
+                height: 56,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  children: [
+                    _bulkBtn(Icons.file_download_outlined, 'Export', _exportSelected),
+                    _bulkBtn(Icons.speed_outlined, 'Optimize', () => _bulk('optimize')),
+                    _bulkBtn(Icons.build_outlined, 'Repair', () => _bulk('repair')),
+                    _bulkBtn(Icons.analytics_outlined, 'Analyze', () => _bulk('analyze')),
+                    _bulkBtn(Icons.fact_check_outlined, 'Check', () => _bulk('check')),
+                    _bulkBtn(Icons.cleaning_services_outlined, 'Empty', () => _bulk('empty'), danger: true),
+                    _bulkBtn(Icons.delete_outline, 'Delete', () => _bulk('drop'), danger: true),
+                  ],
+                ),
+              ),
+            )
+          : null,
+      appBar: _selMode ? _selBar() : AppBar(
         title: Text(widget.db, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
@@ -99,6 +339,12 @@ class _TablesScreenState extends State<TablesScreen> {
             tooltip: 'Import',
             icon: const Icon(Icons.file_upload_outlined),
             onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ImportScreen(db: widget.db))).then((_) => _load()),
+          ),
+          PopupMenuButton<String>(
+            onSelected: (v) {
+              if (v == 'select') setState(() => _selMode = true);
+            },
+            itemBuilder: (_) => const [PopupMenuItem(value: 'select', child: Text('Select tables'))],
           ),
         ],
       ),
@@ -122,21 +368,32 @@ class _TablesScreenState extends State<TablesScreen> {
                         child: list.isEmpty
                             ? ListView(children: const [SizedBox(height: 100), Center(child: Text('No tables'))])
                             : ListView.separated(
+                                padding: const EdgeInsets.only(bottom: 88),
                                 itemCount: list.length,
                                 separatorBuilder: (_, __) => const Divider(height: 1),
                                 itemBuilder: (_, i) {
                                   final t = list[i];
                                   final size = DbApi.n(t['dl']) + DbApi.n(t['il']);
                                   return ListTile(
-                                    onTap: () => _open('${t['name']}'),
-                                    leading: Icon(_isView(t) ? Icons.visibility_outlined : Icons.table_chart_outlined, color: context.accent),
+                                    onTap: _selMode ? () => _toggle('${t['name']}') : () => _open('${t['name']}'),
+                                    onLongPress: _selMode
+                                        ? null
+                                        : () => setState(() {
+                                              _selMode = true;
+                                              _sel.add('${t['name']}');
+                                            }),
+                                    leading: _selMode
+                                        ? Checkbox(value: _sel.contains('${t['name']}'), onChanged: (_) => _toggle('${t['name']}'))
+                                        : Icon(_isView(t) ? Icons.visibility_outlined : Icons.table_chart_outlined, color: context.accent),
                                     title: Text('${t['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
                                     subtitle: Text('${DbApi.n(t['rows']).toInt()} rows  -  ${fmtBytes(size)}${t['engine'] != null ? '  -  ${t['engine']}' : ''}'),
-                                    trailing: PopupMenuButton<String>(
+                                    trailing: _selMode ? null : PopupMenuButton<String>(
                                       onSelected: (v) {
                                         if (v == 'browse') _open('${t['name']}');
                                         if (v == 'structure') _open('${t['name']}', tab: 1);
                                         if (v == 'sql') _open('${t['name']}', tab: 2);
+                                        if (v == 'copy') _copyTable(t);
+                                        if (v == 'props') _props(t);
                                         if (v == 'export') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ExportScreen(db: widget.db, table: '${t['name']}')));
                                         if (v == 'optimize' || v == 'rename' || v == 'empty' || v == 'truncate' || v == 'drop') _op(t, v);
                                       },
@@ -147,6 +404,8 @@ class _TablesScreenState extends State<TablesScreen> {
                                         const PopupMenuItem(value: 'export', child: Text('Export')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'optimize', child: Text('Optimize')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'rename', child: Text('Rename')),
+                                        if (!_isView(t)) const PopupMenuItem(value: 'copy', child: Text('Copy table...')),
+                                        if (!_isView(t)) const PopupMenuItem(value: 'props', child: Text('Properties...')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'empty', child: Text('Empty (delete all rows)')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'truncate', child: Text('Truncate')),
                                         PopupMenuItem(value: 'drop', child: Text(_isView(t) ? 'Delete view' : 'Delete table')),

@@ -13,7 +13,9 @@ class ExportScreen extends StatefulWidget {
   final String db;
   /// When set, only this table is ticked at the start (the person can still add more).
   final String? table;
-  const ExportScreen({super.key, required this.db, this.table});
+  /// Several tables to tick at the start (from the select mode of the tables list).
+  final List<String>? tables;
+  const ExportScreen({super.key, required this.db, this.table, this.tables});
 
   @override
   State<ExportScreen> createState() => _ExportScreenState();
@@ -54,7 +56,9 @@ class _ExportScreenState extends State<ExportScreen> {
         _tables = t.map((e) => '${e['name']}').toList();
         _sel
           ..clear()
-          ..addAll(widget.table != null && _tables.contains(widget.table) ? [widget.table!] : _tables);
+          ..addAll(widget.tables != null && widget.tables!.any(_tables.contains)
+              ? widget.tables!.where(_tables.contains)
+              : (widget.table != null && _tables.contains(widget.table) ? [widget.table!] : _tables));
         _loading = false;
       });
     } catch (e) {
