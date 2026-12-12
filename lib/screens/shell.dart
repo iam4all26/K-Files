@@ -65,7 +65,19 @@ class _ShellState extends State<Shell> {
                     child: IndexedStack(
                       index: _tab,
                       children: [
-                        HomeScreen(onOpenFiles: () => setState(() => _tab = 1)),
+                        HomeScreen(
+                          onOpenFiles: () => setState(() => _tab = 1),
+                          onOpenTab: (i) => setState(() => _tab = i),
+                          onOpenFolder: (dir) {
+                            setState(() => _tab = 1);
+                            _filesKey.currentState?.goTo(dir);
+                          },
+                          onOpenFile: (e) {
+                            setState(() => _tab = 1);
+                            _filesKey.currentState?.openEntry(e);
+                          },
+                          onDownloadFile: (e) => _filesKey.currentState?.downloadEntry(e),
+                        ),
                         FilesScreen(key: _filesKey),
                         const ToolsScreen(),
                         const BackupsScreen(),

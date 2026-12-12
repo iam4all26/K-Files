@@ -12,7 +12,9 @@ import 'cron_pickers.dart';
 
 /// Cron jobs of the cPanel account: list, add, change, duplicate and delete.
 class CronScreen extends StatefulWidget {
-  const CronScreen({super.key});
+  /// Opens the new job form straight away (used by the dashboard's New Cron Job button).
+  final bool newJob;
+  const CronScreen({super.key, this.newJob = false});
 
   @override
   State<CronScreen> createState() => _CronScreenState();
@@ -25,6 +27,7 @@ class _CronScreenState extends State<CronScreen> {
   String _q = '';
   String _site = '';
   bool _selMode = false;
+  bool _startedNew = false;
   final Set<String> _sel = {};
   final TextEditingController _search = TextEditingController();
 
@@ -54,6 +57,10 @@ class _CronScreenState extends State<CronScreen> {
           _sel.clear();
           _selMode = false;
         });
+        if (widget.newJob && !_startedNew && d.linked) {
+          _startedNew = true;
+          _edit(null);
+        }
       }
     } catch (e) {
       if (mounted) {

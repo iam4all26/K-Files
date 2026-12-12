@@ -254,6 +254,11 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     if (_scroll.hasClients) _offsets[cwd] = _scroll.offset;
   }
 
+  /// Used by the dashboard: show a folder, open a file, or download a file.
+  void goTo(String dir) => _open(dir);
+  Future<void> openEntry(FileEntry e) => _openEntry(e);
+  Future<void> downloadEntry(FileEntry e) => _download([e]);
+
   Future<void> _open(String path) async {
     if (!await _passTrashGate(path)) return;
     _rememberOffset();

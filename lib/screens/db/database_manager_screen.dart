@@ -24,7 +24,9 @@ import 'tables_screen.dart';
 const _systemDbs = {'information_schema', 'mysql', 'performance_schema', 'sys'};
 
 class DatabaseManagerScreen extends StatefulWidget {
-  const DatabaseManagerScreen({super.key});
+  /// Opens the "create database" form straight away (used by the dashboard's Create Database button).
+  final bool createOnOpen;
+  const DatabaseManagerScreen({super.key, this.createOnOpen = false});
 
   @override
   State<DatabaseManagerScreen> createState() => _DatabaseManagerScreenState();
@@ -46,6 +48,7 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
   void initState() {
     super.initState();
     _load();
+    if (widget.createOnOpen) WidgetsBinding.instance.addPostFrameCallback((_) => _create());
   }
 
   Future<void> _load() async {
