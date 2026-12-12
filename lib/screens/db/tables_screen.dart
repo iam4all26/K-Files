@@ -96,7 +96,10 @@ class _TablesScreenState extends State<TablesScreen> {
       });
 
   Future<void> _showMaintenance(List<Map<String, dynamic>> rows) async {
-    final lines = [for (final r in rows) '${r['Table']}: ${r['Msg_type']} - ${r['Msg_text']}'];
+    final lines = [
+      for (final r in rows)
+        r.containsKey('Msg_text') ? '${r['Table']}: ${r['Msg_type']} - ${r['Msg_text']}' : r.entries.map((e) => '${e.key}: ${e.value}').join('   ')
+    ];
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -157,9 +160,85 @@ class _TablesScreenState extends State<TablesScreen> {
         ),
       );
 
+  Future<List<String>> _otherDbs() async {
+    const sys = {'information_schema', 'performance_schema', 'mysql', 'sys'};
+    try {
+      return [for (final d in await DbApi.databases()) if (!sys.contains('${d['name']}'.toLowerCase())) '${d['name']}'];
+    } catch (_) {
+      return [widget.db];
+    }
+  }
+
+  Future<void> _moveTable(Map<String, dynamic> t) => _guard(() async {
+        final name = '${t['name']}';
+        final dbs = await _otherDbs();
+        if (!mounted) return;
+        final nameC = TextEditingController(text: name);
+        var toDb = widget.db;
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, set) => AlertDialog(
+              title: Text('Move $name'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  PickField(
+                    label: 'To database',
+                    value: toDb,
+                    onTap: () async {
+                      final r = await pickOne(ctx, 'Database', [for (final d in dbs) MapEntry(d, d)], toDb);
+                      if (r != null) set(() => toDb = r);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(controller: nameC, decoration: const InputDecoration(labelText: 'Table name')),
+                ],
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Move')),
+              ],
+            ),
+          ),
+        );
+        final to = nameC.text.trim();
+        nameC.dispose();
+        if (ok != true) return;
+        if (to.isEmpty || (toDb == widget.db && to == name)) {
+          if (mounted) toast(context, 'Choose another database or name.');
+          return;
+        }
+        await DbApi.tableOp(widget.db, name, 'move', {'to_db': toDb, 'to': to});
+        if (mounted) toast(context, 'Moved to $toDb.$to');
+        await _load();
+      });
+
+  Future<void> _maintenance(Map<String, dynamic> t) => _guard(() async {
+        final name = '${t['name']}';
+        final op = await pickOne(
+          context,
+          'Maintenance of $name',
+          const [MapEntry('analyze', 'Analyze'), MapEntry('check', 'Check'), MapEntry('optimize', 'Optimize'), MapEntry('repair', 'Repair'), MapEntry('checksum', 'Checksum')],
+          '',
+        );
+        if (op == null) return;
+        final rows = await DbApi.tableOpRows(widget.db, name, op);
+        if (!mounted) return;
+        if (rows.isEmpty) {
+          toast(context, 'Done');
+        } else {
+          await _showMaintenance(rows);
+        }
+      });
+
   Future<void> _copyTable(Map<String, dynamic> t) => _guard(() async {
         final name = '${t['name']}';
+        final dbs = await _otherDbs();
+        if (!mounted) return;
         final nameC = TextEditingController(text: '${name}_copy');
+        var toDb = widget.db;
+        var dropFirst = false;
         var data = true;
         final ok = await showDialog<bool>(
           context: context,
@@ -169,8 +248,18 @@ class _TablesScreenState extends State<TablesScreen> {
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  PickField(
+                    label: 'To database',
+                    value: toDb,
+                    onTap: () async {
+                      final r = await pickOne(ctx, 'Database', [for (final d in dbs) MapEntry(d, d)], toDb);
+                      if (r != null) set(() => toDb = r);
+                    },
+                  ),
+                  const SizedBox(height: 12),
                   TextField(controller: nameC, autofocus: true, decoration: const InputDecoration(labelText: 'New table name')),
                   SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Copy the rows too'), value: data, onChanged: (v) => set(() => data = v)),
+                  SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Delete a table with that name first'), value: dropFirst, onChanged: (v) => set(() => dropFirst = v)),
                 ],
               ),
               actions: [
@@ -187,8 +276,8 @@ class _TablesScreenState extends State<TablesScreen> {
           if (mounted) toast(context, 'Enter a name for the copy.');
           return;
         }
-        await DbApi.tableOp(widget.db, name, 'copy', {'to': to, 'to_db': widget.db, 'mode': data ? 'both' : 'structure'});
-        if (mounted) toast(context, 'Copied to "$to"');
+        await DbApi.tableOp(widget.db, name, 'copy', {'to': to, 'to_db': toDb, 'mode': data ? 'both' : 'structure', 'drop': dropFirst});
+        if (mounted) toast(context, 'Copied to "$toDb.$to"');
         await _load();
       });
 
@@ -408,6 +497,8 @@ class _TablesScreenState extends State<TablesScreen> {
                                         if (v == 'sql') _open('${t['name']}', tab: 2);
                                         if (v == 'csv') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CsvImportScreen(db: widget.db, table: '${t['name']}'))).then((_) => _load());
                                         if (v == 'copy') _copyTable(t);
+                                        if (v == 'move') _moveTable(t);
+                                        if (v == 'maint') _maintenance(t);
                                         if (v == 'props') _props(t);
                                         if (v == 'export') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ExportScreen(db: widget.db, table: '${t['name']}')));
                                         if (v == 'optimize' || v == 'rename' || v == 'empty' || v == 'truncate' || v == 'drop') _op(t, v);
@@ -421,6 +512,8 @@ class _TablesScreenState extends State<TablesScreen> {
                                         if (!_isView(t)) const PopupMenuItem(value: 'rename', child: Text('Rename')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'csv', child: Text('Import CSV...')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'copy', child: Text('Copy table...')),
+                                        if (!_isView(t)) const PopupMenuItem(value: 'move', child: Text('Move to another database...')),
+                                        if (!_isView(t)) const PopupMenuItem(value: 'maint', child: Text('Check, repair, checksum...')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'props', child: Text('Properties...')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'empty', child: Text('Empty (delete all rows)')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'truncate', child: Text('Truncate')),

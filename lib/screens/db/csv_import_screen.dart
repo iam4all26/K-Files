@@ -94,6 +94,44 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
     }
   }
 
+  Future<void> _pickServer() async {
+    final p = await promptText(context, 'File on the server', label: 'Path, for example uploads/data.csv', action: 'Use');
+    if (p == null || p.trim().isEmpty) return;
+    final path = p.trim();
+    if (_uid.isNotEmpty) await DbApi.importDiscard(_uid);
+    setState(() {
+      _uid = '';
+      _name = path.split('/').last;
+      _size = 0;
+      _uploaded = false;
+      _preview = [];
+      _finished = false;
+      _failure = null;
+      _errors = [];
+      _inserted = 0;
+      _busy = true;
+      _phase = 'Preparing the server file...';
+      _progress = null;
+    });
+    try {
+      final uid = await DbApi.importServerFile(path);
+      if (!mounted) {
+        DbApi.importDiscard(uid);
+        return;
+      }
+      setState(() {
+        _uid = uid;
+        _uploaded = true;
+        if (path.toLowerCase().endsWith('.tsv')) _delim = r'\t';
+      });
+      await _loadPreview(detect: !path.toLowerCase().endsWith('.tsv'));
+    } catch (e) {
+      if (mounted) setState(() => _failure = e is ApiException ? e.message : '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _loadPreview({bool detect = false}) async {
     try {
       var rows = await DbApi.csvPreview(_uid, _delim, _enc);
@@ -210,9 +248,13 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
             child: ListTile(
               leading: Icon(Icons.table_view_outlined, color: context.accent),
               title: Text(_name.isEmpty ? 'No file chosen' : _name, style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text(_name.isEmpty ? 'CSV, TSV or TXT, or a .zip / .gz of one' : fmtBytes(_size)),
+              subtitle: Text(_name.isEmpty ? 'CSV, TSV or TXT, or a .zip / .gz of one' : (_size == 0 ? 'On the server' : fmtBytes(_size))),
               trailing: TextButton(onPressed: _busy ? null : _pick, child: Text(_name.isEmpty ? 'Choose' : 'Change')),
             ),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(onPressed: _busy ? null : _pickServer, icon: const Icon(Icons.dns_outlined, size: 18), label: const Text('Use a file already on the server')),
           ),
           if (_busy && !_uploaded) ...[
             const SizedBox(height: 12),

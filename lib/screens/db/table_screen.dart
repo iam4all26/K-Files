@@ -9,6 +9,7 @@ import 'db_widgets.dart';
 import 'export_screen.dart';
 import 'row_editor_screen.dart';
 import 'structure_editor.dart';
+import 'table_filters.dart';
 import 'sql_editor_screen.dart';
 
 class TableScreen extends StatelessWidget {
@@ -76,6 +77,7 @@ class _BrowseTabState extends State<BrowseTab> with AutomaticKeepAliveClientMixi
   bool _asc = true;
   final TextEditingController _search = TextEditingController();
   final Set<int> _sel = {};
+  List<List<String>> _filters = [];
 
   // editing a cell in place
   int? _editR;
@@ -242,7 +244,7 @@ class _BrowseTabState extends State<BrowseTab> with AutomaticKeepAliveClientMixi
       _error = null;
     });
     try {
-      final d = await DbApi.browse(widget.db, widget.table, page: _page, per: _per, sort: _sort, dir: _asc ? 'ASC' : 'DESC', search: _search.text.trim());
+      final d = await DbApi.browse(widget.db, widget.table, page: _page, per: _per, sort: _sort, dir: _asc ? 'ASC' : 'DESC', search: _search.text.trim(), filters: _filters);
       if (!mounted) return;
       setState(() {
         _data = d;
@@ -315,7 +317,17 @@ class _BrowseTabState extends State<BrowseTab> with AutomaticKeepAliveClientMixi
                 decoration: const InputDecoration(hintText: 'Search in table...', prefixIcon: Icon(Icons.search)),
               ),
             ),
-            const SizedBox(width: 8),
+            IconButton(
+              tooltip: 'Filter rows',
+              icon: Icon(_filters.isEmpty ? Icons.filter_alt_outlined : Icons.filter_alt, color: _filters.isEmpty ? null : context.accent),
+              onPressed: () async {
+                final r = await showFiltersDialog(context, names, _filters);
+                if (r == null || !mounted) return;
+                _filters = r;
+                _page = 1;
+                _load();
+              },
+            ),
             DropdownButton<int>(
               value: _per,
               underline: const SizedBox.shrink(),
@@ -328,6 +340,29 @@ class _BrowseTabState extends State<BrowseTab> with AutomaticKeepAliveClientMixi
             ),
           ]),
         ),
+        if (_filters.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 0,
+                children: [
+                  for (var i = 0; i < _filters.length; i++)
+                    InputChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(filterText(_filters[i]), style: const TextStyle(fontSize: 12)),
+                      onDeleted: () {
+                        _filters = [..._filters]..removeAt(i);
+                        _page = 1;
+                        _load();
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
         if (_editR != null && _editC != null && _editC! < cols.length)
           Container(
             width: double.infinity,

@@ -20,6 +20,7 @@ class ImportScreen extends StatefulWidget {
 
 class _ImportScreenState extends State<ImportScreen> {
   String? _path;
+  String? _serverPath;
   String _name = '';
   int _size = 0;
   bool _continueOnError = false;
@@ -44,6 +45,7 @@ class _ImportScreenState extends State<ImportScreen> {
     }
     setState(() {
       _path = f.path;
+      _serverPath = null;
       _name = f.name;
       _size = f.size;
       _finished = false;
@@ -53,9 +55,26 @@ class _ImportScreenState extends State<ImportScreen> {
     });
   }
 
+  Future<void> _pickServer() async {
+    final p = await promptText(context, 'File on the server', label: 'Path, for example backups/site.sql.gz', action: 'Use');
+    if (p == null || p.trim().isEmpty) return;
+    final path = p.trim();
+    setState(() {
+      _serverPath = path;
+      _path = null;
+      _name = path.split('/').last;
+      _size = 0;
+      _finished = false;
+      _failure = null;
+      _errors = [];
+      _executed = 0;
+    });
+  }
+
   Future<void> _start() async {
     final path = _path;
-    if (path == null) return;
+    final spath = _serverPath;
+    if (path == null && spath == null) return;
     final ok = await confirmDialog(
       context,
       'Import into ${widget.db}?',
@@ -64,7 +83,7 @@ class _ImportScreenState extends State<ImportScreen> {
       danger: true,
     );
     if (!ok) return;
-    final uid = DbApi.newUploadId();
+    var uid = '';
     setState(() {
       _busy = true;
       _cancelled = false;
@@ -77,9 +96,15 @@ class _ImportScreenState extends State<ImportScreen> {
       _token = CancelToken();
     });
     try {
-      await DbApi.importUpload(File(path), uid, cancel: _token, onProgress: (v, l) {
-        if (mounted) setState(() { _progress = v; _phase = 'Uploading $_name'; });
-      });
+      if (spath != null) {
+        if (mounted) setState(() { _phase = 'Preparing the server file...'; });
+        uid = await DbApi.importServerFile(spath);
+      } else {
+        uid = DbApi.newUploadId();
+        await DbApi.importUpload(File(path!), uid, cancel: _token, onProgress: (v, l) {
+          if (mounted) setState(() { _progress = v; _phase = 'Uploading $_name'; });
+        });
+      }
       var offset = 0;
       var delim = ';';
       while (true) {
@@ -112,7 +137,7 @@ class _ImportScreenState extends State<ImportScreen> {
         });
       }
     } finally {
-      await DbApi.importDiscard(uid);
+      if (uid.isNotEmpty) await DbApi.importDiscard(uid);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -130,10 +155,14 @@ class _ImportScreenState extends State<ImportScreen> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             child: ListTile(
               leading: Icon(Icons.description_outlined, color: context.accent),
-              title: Text(_path == null ? 'No file chosen' : _name, style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text(_path == null ? 'SQL dump: .sql, .sql.gz or .zip' : fmtBytes(_size)),
-              trailing: TextButton(onPressed: _busy ? null : _pick, child: Text(_path == null ? 'Choose' : 'Change')),
+              title: Text((_path == null && _serverPath == null) ? 'No file chosen' : _name, style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(_serverPath != null ? 'On the server: $_serverPath' : (_path == null ? 'SQL dump: .sql, .sql.gz or .zip' : fmtBytes(_size))),
+              trailing: TextButton(onPressed: _busy ? null : _pick, child: Text((_path == null && _serverPath == null) ? 'Choose' : 'Change')),
             ),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(onPressed: _busy ? null : _pickServer, icon: const Icon(Icons.dns_outlined, size: 18), label: const Text('Use a file already on the server')),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -161,7 +190,7 @@ class _ImportScreenState extends State<ImportScreen> {
           else
             SizedBox(
               height: 48,
-              child: FilledButton.icon(onPressed: _path == null ? null : _start, icon: const Icon(Icons.file_upload_outlined), label: const Text('Start import')),
+              child: FilledButton.icon(onPressed: (_path == null && _serverPath == null) ? null : _start, icon: const Icon(Icons.file_upload_outlined), label: const Text('Start import')),
             ),
           if (_finished)
             Padding(

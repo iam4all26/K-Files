@@ -14,13 +14,14 @@ import 'db_widgets.dart';
 
 class SqlEditorScreen extends StatelessWidget {
   final String db;
-  const SqlEditorScreen({super.key, this.db = ''});
+  final String initialSql;
+  const SqlEditorScreen({super.key, this.db = '', this.initialSql = ''});
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('SQL Editor')),
-      body: SqlEditorPane(initialDb: db),
+      body: SqlEditorPane(initialDb: db, initialSql: initialSql),
     );
   }
 }

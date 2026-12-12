@@ -53,12 +53,74 @@ class _MysqlUsersScreenState extends State<MysqlUsersScreen> {
   }
 
   Future<void> _add() => _guard(() async {
-        final name = await promptText(context, 'Add user', label: 'Username', action: 'Next');
-        if (name == null || name.isEmpty) return;
-        if (!mounted) return;
-        final pw = await promptText(context, 'Password for $name', label: 'Password', action: 'Create');
-        if (pw == null || pw.isEmpty) return;
-        await DbApi.userCreate(name, 'localhost', pw);
+        final nameC = TextEditingController();
+        final pwC = TextEditingController();
+        final hostC = TextEditingController(text: 'localhost');
+        var newDb = false;
+        var show = false;
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, set) => AlertDialog(
+              title: const Text('Add user'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(controller: nameC, autofocus: true, decoration: const InputDecoration(labelText: 'Username')),
+                    if (_mode != 'cpanel') ...[
+                      const SizedBox(height: 12),
+                      TextField(controller: hostC, decoration: const InputDecoration(labelText: 'Host (localhost, % for any)')),
+                    ],
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: pwC,
+                      obscureText: !show,
+                      decoration: InputDecoration(
+                        labelText: 'Password',
+                        suffixIcon: IconButton(icon: Icon(show ? Icons.visibility_off : Icons.visibility), onPressed: () => set(() => show = !show)),
+                      ),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const Text('Also create a database with the same name and give this user full access'),
+                      value: newDb,
+                      onChanged: (v) => set(() => newDb = v == true),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Create')),
+              ],
+            ),
+          ),
+        );
+        final name = nameC.text.trim();
+        final pw = pwC.text;
+        final host = _mode == 'cpanel' ? 'localhost' : (hostC.text.trim().isEmpty ? 'localhost' : hostC.text.trim());
+        nameC.dispose();
+        pwC.dispose();
+        hostC.dispose();
+        if (ok != true) return;
+        if (name.isEmpty || pw.isEmpty) {
+          if (mounted) toast(context, 'Enter a username and a password.');
+          return;
+        }
+        final created = await DbApi.userCreate(name, host, pw);
+        var note = 'User "$created" created';
+        if (newDb) {
+          try {
+            final dbn = await DbApi.createDb(created);
+            await DbApi.userPrivsSet(created, host, {dbn: ['ALL PRIVILEGES']});
+            note += ' with database "$dbn"';
+          } catch (e) {
+            if (mounted) await showError(context, 'The user was created, but the database step failed: ${e is ApiException ? e.message : e}');
+          }
+        }
+        if (mounted) toast(context, note);
         await _load();
       });
 

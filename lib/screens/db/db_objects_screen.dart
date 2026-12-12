@@ -6,6 +6,8 @@ import '../../core/db_api.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/theme.dart';
 import 'db_widgets.dart';
+import 'sql_editor_screen.dart';
+import 'structure_editor.dart';
 
 /// Views, routines (procedures and functions), triggers and events of one database.
 class DbObjectsScreen extends StatefulWidget {
@@ -92,6 +94,32 @@ class _DbObjectsScreenState extends State<DbObjectsScreen> {
     }
   }
 
+  static const Map<String, String> _templates = {
+    'PROCEDURE': 'DELIMITER \$\$\nCREATE PROCEDURE `my_proc`(IN p_id INT)\nBEGIN\n  SELECT * FROM `table_name` WHERE id = p_id;\nEND\$\$\nDELIMITER ;',
+    'FUNCTION': 'DELIMITER \$\$\nCREATE FUNCTION `my_func`(p INT) RETURNS INT\nDETERMINISTIC\nBEGIN\n  RETURN p * 2;\nEND\$\$\nDELIMITER ;',
+    'TRIGGER': 'DELIMITER \$\$\nCREATE TRIGGER `my_trigger` BEFORE INSERT ON `table_name`\nFOR EACH ROW\nBEGIN\n  SET NEW.created_at = NOW();\nEND\$\$\nDELIMITER ;',
+    'EVENT': 'CREATE EVENT `my_event`\nON SCHEDULE EVERY 1 DAY\nDO\n  DELETE FROM `table_name` WHERE created_at < NOW() - INTERVAL 30 DAY;',
+    'VIEW': 'CREATE VIEW `my_view` AS\nSELECT * FROM `table_name`;',
+  };
+
+  Future<void> _new() async {
+    final t = await pickOne(
+      context,
+      'Create new',
+      const [
+        MapEntry('PROCEDURE', 'Procedure'),
+        MapEntry('FUNCTION', 'Function'),
+        MapEntry('TRIGGER', 'Trigger'),
+        MapEntry('EVENT', 'Event'),
+        MapEntry('VIEW', 'View'),
+      ],
+      '',
+    );
+    if (t == null || !mounted) return;
+    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SqlEditorScreen(db: widget.db, initialSql: _templates[t] ?? '')));
+    if (mounted) _load();
+  }
+
   Widget _head(String t, int n) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
         child: Text('$t ($n)', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
@@ -109,6 +137,7 @@ class _DbObjectsScreenState extends State<DbObjectsScreen> {
   Widget build(BuildContext context) {
     final empty = _views.isEmpty && _routines.isEmpty && _triggers.isEmpty && _events.isEmpty;
     return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(onPressed: _new, icon: const Icon(Icons.add), label: const Text('New')),
       appBar: AppBar(
         title: Text('Objects in ${widget.db}', overflow: TextOverflow.ellipsis),
         actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)],
@@ -120,7 +149,7 @@ class _DbObjectsScreenState extends State<DbObjectsScreen> {
               : empty
                   ? const Center(child: Text('No views, routines, triggers or events'))
                   : ListView(
-                      padding: const EdgeInsets.only(bottom: 24),
+                      padding: const EdgeInsets.only(bottom: 88),
                       children: [
                         if (_views.isNotEmpty) _head('Views', _views.length),
                         for (final v in _views) _row(Icons.visibility_outlined, '${v['name']}', '', () => _show('VIEW', '${v['name']}')),

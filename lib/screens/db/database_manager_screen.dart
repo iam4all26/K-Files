@@ -16,6 +16,8 @@ import 'export_screen.dart';
 import 'import_screen.dart';
 import 'mysql_users_screen.dart';
 import 'process_list_screen.dart';
+import 'server_info_screen.dart';
+import 'structure_editor.dart';
 import 'sql_editor_screen.dart';
 import 'tables_screen.dart';
 
@@ -35,6 +37,9 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
   String? _error;
   bool _showSystem = false;
   bool _noConn = false;
+  List<String> _cpMissing = [];
+  bool _selMode = false;
+  final Set<String> _sel = {};
   final TextEditingController _search = TextEditingController();
 
   @override
@@ -57,10 +62,19 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
       _noConn = false;
       final info = await DbApi.serverInfo();
       final dbs = await DbApi.databases();
+      var missing = <String>[];
+      try {
+        final st = await DbApi.cpStatus();
+        if (st['configured'] == true) {
+          final have = dbs.map((d) => '${d['name']}').toSet();
+          missing = [for (final n in await DbApi.cpDatabases()) if (!have.contains(n)) n];
+        }
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _info = info;
         _dbs = dbs;
+        _cpMissing = missing;
         _loading = false;
       });
     } catch (e) {
@@ -81,9 +95,79 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
   }
 
   Future<void> _create() => _guard(() async {
-        final n = await promptText(context, 'Create database', label: 'Database name', action: 'Create');
-        if (n == null || n.isEmpty) return;
-        await DbApi.createDb(n);
+        var colls = <String>[];
+        try {
+          final ch = await DbApi.charsets();
+          colls = [for (final x in (ch['collations'] as List? ?? const [])) '${(x as Map)['n']}'];
+        } catch (_) {}
+        if (!mounted) return;
+        final nameC = TextEditingController();
+        var coll = '';
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, set) => AlertDialog(
+              title: const Text('Create database'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(controller: nameC, autofocus: true, decoration: const InputDecoration(labelText: 'Database name')),
+                  const SizedBox(height: 12),
+                  PickField(
+                    label: 'Collation',
+                    value: coll.isEmpty ? 'Server default' : coll,
+                    onTap: () async {
+                      final r = await pickOne(ctx, 'Collation', [const MapEntry('', 'Server default'), for (final c in colls) MapEntry(c, c)], coll);
+                      if (r != null) set(() => coll = r);
+                    },
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Create')),
+              ],
+            ),
+          ),
+        );
+        final n = nameC.text.trim();
+        nameC.dispose();
+        if (ok != true || n.isEmpty) return;
+        final made = await DbApi.createDb(n, collation: coll);
+        if (mounted) toast(context, made == n ? 'Database created' : 'Database created as $made');
+        await _load();
+      });
+
+  void _endSelect() => setState(() {
+        _selMode = false;
+        _sel.clear();
+      });
+
+  Future<void> _dropSelected() => _guard(() async {
+        final names = _sel.toList()..sort();
+        if (names.isEmpty) return;
+        final ok = await confirmDialog(
+          context,
+          'Delete ${names.length} database(s)?',
+          '${names.join(', ')}\n\nAll the data in them will be lost permanently.',
+          action: 'Delete',
+          danger: true,
+        );
+        if (!ok) return;
+        for (final n in names) {
+          await DbApi.dropDb(n);
+        }
+        if (mounted) {
+          _endSelect();
+          toast(context, 'Deleted');
+        }
+        await _load();
+      });
+
+  Future<void> _grantMissing() => _guard(() async {
+        final r = await DbApi.cpGrantAll();
+        final bad = (r['failed'] as List? ?? const []).length;
+        if (mounted) toast(context, 'Access granted on ${DbApi.n(r['granted']).toInt()} database(s)${bad > 0 ? ', $bad failed' : ''}');
         await _load();
       });
 
@@ -119,7 +203,36 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
     }).toList();
     final info = _info;
     return Scaffold(
-      appBar: AppBar(
+      bottomNavigationBar: _selMode
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
+                  onPressed: _sel.isEmpty ? null : _dropSelected,
+                  icon: const Icon(Icons.delete_outline),
+                  label: Text('Delete ${_sel.length} selected'),
+                ),
+              ),
+            )
+          : null,
+      appBar: _selMode
+          ? AppBar(
+              leading: IconButton(icon: const Icon(Icons.close), onPressed: _endSelect),
+              title: Text('${_sel.length} selected'),
+              actions: [
+                IconButton(
+                  tooltip: 'Select all',
+                  icon: const Icon(Icons.select_all),
+                  onPressed: () => setState(() {
+                    _sel
+                      ..clear()
+                      ..addAll([for (final d in list) '${d['name']}']);
+                  }),
+                ),
+              ],
+            )
+          : AppBar(
         title: const Text('Database Manager'),
         actions: [
           IconButton(
@@ -135,10 +248,14 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
           IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: _load),
           PopupMenuButton<String>(
             onSelected: (v) {
+              if (v == 'select') setState(() => _selMode = true);
+              if (v == 'server') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ServerInfoScreen()));
               if (v == 'processes') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ProcessListScreen()));
               if (v == 'cpanel') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const CpanelScreen())).then((_) => _load());
             },
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'select', child: Text('Select databases')),
+              PopupMenuItem(value: 'server', child: Text('Server status and variables')),
               PopupMenuItem(value: 'processes', child: Text('MySQL processes')),
               PopupMenuItem(value: 'cpanel', child: Text('cPanel link')),
             ],
@@ -170,6 +287,27 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
                           trailing: const Icon(Icons.swap_horiz),
                         ),
                       ),
+                      if (_cpMissing.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Card(
+                          elevation: 0,
+                          color: context.isDark ? const Color(0xFF3A3217) : const Color(0xFFFFF6DA),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('${_cpMissing.length} cPanel database(s) are not accessible to this user yet', style: const TextStyle(fontWeight: FontWeight.w600)),
+                                const SizedBox(height: 4),
+                                Text(_cpMissing.join(', '), style: TextStyle(color: context.muted, fontSize: 12)),
+                                const SizedBox(height: 8),
+                                FilledButton(onPressed: _grantMissing, child: const Text('Give this user access')),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       Row(children: [
                         _stat(context, '${_dbs.where((d) => !_systemDbs.contains('${d['name']}'.toLowerCase())).length}', 'Databases'),
@@ -211,11 +349,24 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
                           color: context.cardBg,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           child: ListTile(
-                            onTap: () => _open('${d['name']}'),
-                            leading: Icon(Icons.storage, color: context.accent),
+                            onTap: _selMode
+                                ? () => setState(() {
+                                      final n = '${d['name']}';
+                                      if (!_sel.remove(n)) _sel.add(n);
+                                    })
+                                : () => _open('${d['name']}'),
+                            leading: _selMode
+                                ? Checkbox(
+                                    value: _sel.contains('${d['name']}'),
+                                    onChanged: (_) => setState(() {
+                                      final n = '${d['name']}';
+                                      if (!_sel.remove(n)) _sel.add(n);
+                                    }),
+                                  )
+                                : Icon(Icons.storage, color: context.accent),
                             title: Text('${d['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
                             subtitle: Text('${DbApi.n(d['tables']).toInt()} tables  -  ${fmtBytes(DbApi.n(d['size']))}'),
-                            trailing: PopupMenuButton<String>(
+                            trailing: _selMode ? null : PopupMenuButton<String>(
                               onSelected: (v) {
                                 final name = '${d['name']}';
                                 if (v == 'open') _open(name);

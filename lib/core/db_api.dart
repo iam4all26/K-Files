@@ -67,7 +67,9 @@ class DbApi {
       Map<String, dynamic>.from((await _call('server_info'))['data'] as Map);
 
   static Future<List<Map<String, dynamic>>> databases() async => _list((await _call('dbs'))['data']);
-  static Future<void> createDb(String name) async => _call('create_db', {'name': name});
+  /// Returns the final name (cPanel adds your account prefix).
+  static Future<String> createDb(String name, {String collation = ''}) async =>
+      '${(await _call('create_db', {'name': name, 'collation': collation}))['name'] ?? name}';
   static Future<void> dropDb(String db) async => _call('drop_db', {'db': db});
   static Future<void> renameDb(String db, String to) async => _call('rename_db', {'db': db, 'to': to});
 
@@ -77,7 +79,7 @@ class DbApi {
       Map<String, dynamic>.from((await _call('structure', {'db': db, 'table': table}))['data'] as Map);
 
   static Future<Map<String, dynamic>> browse(String db, String table,
-      {int page = 1, int per = 25, String sort = '', String dir = 'ASC', String search = ''}) async {
+      {int page = 1, int per = 25, String sort = '', String dir = 'ASC', String search = '', List<List<String>> filters = const []}) async {
     final j = await _call('browse', {
       'db': db,
       'table': table,
@@ -86,7 +88,7 @@ class DbApi {
       'sort': sort,
       'dir': dir,
       'search': search,
-      'filters': '[]',
+      'filters': jsonEncode(filters),
     });
     return Map<String, dynamic>.from(j['data'] as Map);
   }
@@ -114,8 +116,9 @@ class DbApi {
 
   // MySQL users
   static Future<Map<String, dynamic>> usersList() => _call('users_list');
-  static Future<void> userCreate(String user, String host, String password) async =>
-      _call('user_create', {'user': user, 'host': host, 'password': password, 'hashed': '1'});
+  /// Returns the final user name (cPanel adds your account prefix).
+  static Future<String> userCreate(String user, String host, String password) async =>
+      '${(await _call('user_create', {'user': user, 'host': host, 'password': password, 'hashed': '1'}))['name'] ?? user}';
   static Future<void> userPassword(String user, String host, String password) async =>
       _call('user_password', {'user': user, 'host': host, 'password': password, 'hashed': '1'});
   static Future<void> userDelete(String user, String host) async => _call('user_delete', {'user': user, 'host': host});
@@ -145,6 +148,16 @@ class DbApi {
   /// table_op with a result (optimize, repair, analyze, check return rows).
   static Future<List<Map<String, dynamic>>> tableOpRows(String db, String table, String op, [Map<String, dynamic> args = const {}]) async =>
       _list((await _call('table_op', {'db': db, 'table': table, 'op': op, 'args': jsonEncode(args)}))['data']);
+
+  // server pages
+  static Future<List<List<String>>> kv(String what) async => [
+        for (final r in ((await _call('kv', {'what': what}))['data'] as List? ?? const [])) [for (final c in (r as List)) c == null ? '' : '$c']
+      ];
+  static Future<Map<String, dynamic>> grants() async => Map<String, dynamic>.from((await _call('grants'))['data'] as Map);
+  static Future<List<String>> cpDatabases() async => [for (final x in ((await _call('cp_databases'))['data'] as List? ?? const [])) '$x'];
+
+  /// Copies a file that is already on the hosting account into the import area. Returns the upload id.
+  static Future<String> importServerFile(String path) async => '${(await _call('import_server_file', {'path': path}))['uid']}';
 
   // search, copy, collation, views / triggers / routines, processes
   static Future<List<Map<String, dynamic>>> searchDb(String db, String term, String mode) async =>
