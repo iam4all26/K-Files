@@ -15,7 +15,9 @@ class TableScreen extends StatelessWidget {
   final String db;
   final String table;
   final int initialTab;
-  const TableScreen({super.key, required this.db, required this.table, this.initialTab = 0});
+  /// Text to put in the Browse search box when the table opens (used by the database search).
+  final String initialSearch;
+  const TableScreen({super.key, required this.db, required this.table, this.initialTab = 0, this.initialSearch = ''});
 
   @override
   Widget build(BuildContext context) {
@@ -41,7 +43,7 @@ class TableScreen extends StatelessWidget {
         ),
         body: TabBarView(
           children: [
-            BrowseTab(db: db, table: table),
+            BrowseTab(db: db, table: table, initialSearch: initialSearch),
             StructureTab(db: db, table: table),
             SqlEditorPane(initialDb: db, initialSql: 'SELECT * FROM `$table` LIMIT 50;'),
           ],
@@ -54,7 +56,8 @@ class TableScreen extends StatelessWidget {
 class BrowseTab extends StatefulWidget {
   final String db;
   final String table;
-  const BrowseTab({super.key, required this.db, required this.table});
+  final String initialSearch;
+  const BrowseTab({super.key, required this.db, required this.table, this.initialSearch = ''});
 
   @override
   State<BrowseTab> createState() => _BrowseTabState();
@@ -86,6 +89,7 @@ class _BrowseTabState extends State<BrowseTab> with AutomaticKeepAliveClientMixi
   @override
   void initState() {
     super.initState();
+    _search.text = widget.initialSearch;
     _load();
   }
 

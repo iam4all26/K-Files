@@ -146,6 +146,67 @@ class DbApi {
   static Future<List<Map<String, dynamic>>> tableOpRows(String db, String table, String op, [Map<String, dynamic> args = const {}]) async =>
       _list((await _call('table_op', {'db': db, 'table': table, 'op': op, 'args': jsonEncode(args)}))['data']);
 
+  // search, copy, collation, views / triggers / routines, processes
+  static Future<List<Map<String, dynamic>>> searchDb(String db, String term, String mode) async =>
+      _list((await _call('search_db', {'db': db, 'term': term, 'mode': mode, 'tables': '[]'}))['data']);
+
+  static Future<int> copyDb(String db, String to, bool data) async =>
+      n((await _call('copy_db', {'db': db, 'to': to, 'data': data ? '1' : '0'}))['tables']).toInt();
+
+  static Future<void> dbCollation(String db, String collation) async => _call('db_collation', {'db': db, 'collation': collation});
+
+  static Future<Map<String, dynamic>> objects(String db) async {
+    final d = (await _call('objects', {'db': db}))['data'];
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+  }
+
+  /// type: PROCEDURE, FUNCTION, TRIGGER, EVENT or VIEW.
+  static Future<String> objectDef(String db, String type, String name) async =>
+      '${(await _call('object_def', {'db': db, 'type': type, 'name': name}))['sql'] ?? ''}';
+  static Future<void> objectDrop(String db, String type, String name) async => _call('object_drop', {'db': db, 'type': type, 'name': name});
+
+  static Future<List<Map<String, dynamic>>> processList() async => _list((await _call('processlist'))['data']);
+  static Future<void> kill(int id) async => _call('kill', {'id': '$id'});
+
+  // MySQL user privileges
+  static Future<List<String>> privilegeNames() async =>
+      [for (final p in ((await _call('users_mode'))['privs'] as List? ?? const [])) '$p'];
+
+  /// database name -> privileges ('ALL PRIVILEGES' alone when everything is granted).
+  static Future<Map<String, List<String>>> userPrivs(String user, String host) async {
+    final d = (await _call('user_privs', {'user': user, 'host': host}))['data'];
+    final out = <String, List<String>>{};
+    if (d is Map) {
+      d.forEach((k, v) => out['$k'] = [for (final x in (v as List? ?? const [])) '$x']);
+    }
+    return out;
+  }
+
+  /// [map]: database -> privileges; an empty list removes the user's access to that database.
+  static Future<int> userPrivsSet(String user, String host, Map<String, List<String>> map) async =>
+      n((await _call('user_privs_set', {'user': user, 'host': host, 'map': jsonEncode(map)}))['changed']).toInt();
+
+  // cPanel link
+  static Future<Map<String, dynamic>> cpStatus() => _call('cp_status');
+  static Future<int> cpSave(String host, String user, String token) async =>
+      n((await _call('cp_save', {'host': host, 'user': user, 'token': token}))['databases']).toInt();
+  static Future<void> cpClear() async => _call('cp_clear');
+  static Future<Map<String, dynamic>> cpGrantAll() => _call('cp_grant_all');
+
+  // CSV import (the file is uploaded with importUpload first)
+  static Future<List<List<String>>> csvPreview(String uid, String delim, String enc) async {
+    final rows = (await _call('csv_preview', {'uid': uid, 'delim': delim, 'enc': enc}))['rows'];
+    return [
+      for (final r in (rows as List? ?? const [])) [for (final c in (r as List? ?? const [])) c == null ? '' : '$c']
+    ];
+  }
+
+  /// One import step (about 18 seconds of work). Returns the raw reply: status 1 with done/offset/inserted/map, or status 0 with error.
+  static Future<Map<String, dynamic>> csvRun(String db, String table, String uid, int offset, Map<String, dynamic> opts) async {
+    if (!_resolved) await ensureConnection();
+    return ApiClient.I.post('csv_run', _withConn({'db': db, 'table': table, 'uid': uid, 'offset': '$offset', 'opts': jsonEncode(opts)}), 0, 'sql_actions.php');
+  }
+
   // ------------------------------------------------------------ export
 
   static String _uid() {

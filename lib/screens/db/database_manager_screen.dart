@@ -7,10 +7,15 @@ import '../../core/models.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/theme.dart';
 import 'connection_dialogs.dart';
+import 'cpanel_screen.dart';
+import 'db_objects_screen.dart';
+import 'db_search_screen.dart';
+import 'db_tools.dart';
 import 'db_widgets.dart';
 import 'export_screen.dart';
 import 'import_screen.dart';
 import 'mysql_users_screen.dart';
+import 'process_list_screen.dart';
 import 'sql_editor_screen.dart';
 import 'tables_screen.dart';
 
@@ -128,6 +133,16 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
             onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const MysqlUsersScreen())),
           ),
           IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: _load),
+          PopupMenuButton<String>(
+            onSelected: (v) {
+              if (v == 'processes') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ProcessListScreen()));
+              if (v == 'cpanel') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const CpanelScreen())).then((_) => _load());
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'processes', child: Text('MySQL processes')),
+              PopupMenuItem(value: 'cpanel', child: Text('cPanel link')),
+            ],
+          ),
         ],
       ),
       body: _loading
@@ -207,6 +222,14 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
                                 if (v == 'sql') Workspace.I.open<void>(context, key: 'tool:sql:$name', title: 'SQL $name', icon: Icons.terminal, builder: (_) => SqlEditorScreen(db: name));
                                 if (v == 'export') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ExportScreen(db: name)));
                                 if (v == 'import') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ImportScreen(db: name))).then((_) => _load());
+                                if (v == 'search') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => DbSearchScreen(db: name)));
+                                if (v == 'objects') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => DbObjectsScreen(db: name)));
+                                if (v == 'copy') copyDatabaseFlow(context, name).then((ok) {
+                                  if (ok) _load();
+                                });
+                                if (v == 'collation') collationFlow(context, name, '${d['coll'] ?? ''}').then((ok) {
+                                  if (ok) _load();
+                                });
                                 if (v == 'rename') _rename(name);
                                 if (v == 'drop') _drop(name);
                               },
@@ -215,6 +238,10 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
                                 PopupMenuItem(value: 'sql', child: Text('SQL editor')),
                                 PopupMenuItem(value: 'export', child: Text('Export')),
                                 PopupMenuItem(value: 'import', child: Text('Import')),
+                                PopupMenuItem(value: 'search', child: Text('Search in database')),
+                                PopupMenuItem(value: 'objects', child: Text('Views, triggers and routines')),
+                                PopupMenuItem(value: 'copy', child: Text('Copy...')),
+                                PopupMenuItem(value: 'collation', child: Text('Change collation')),
                                 PopupMenuItem(value: 'rename', child: Text('Rename')),
                                 PopupMenuItem(value: 'drop', child: Text('Delete')),
                               ],

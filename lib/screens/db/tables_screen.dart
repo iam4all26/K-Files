@@ -8,6 +8,10 @@ import '../../ui/dialogs.dart';
 import '../../ui/theme.dart';
 import 'db_widgets.dart';
 import 'export_screen.dart';
+import 'csv_import_screen.dart';
+import 'db_objects_screen.dart';
+import 'db_search_screen.dart';
+import 'db_tools.dart';
 import 'import_screen.dart';
 import 'sql_editor_screen.dart';
 import 'structure_editor.dart';
@@ -343,8 +347,18 @@ class _TablesScreenState extends State<TablesScreen> {
           PopupMenuButton<String>(
             onSelected: (v) {
               if (v == 'select') setState(() => _selMode = true);
+              if (v == 'search') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => DbSearchScreen(db: widget.db)));
+              if (v == 'objects') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => DbObjectsScreen(db: widget.db))).then((_) => _load());
+              if (v == 'collation') collationFlow(context, widget.db, '');
+              if (v == 'copy') copyDatabaseFlow(context, widget.db);
             },
-            itemBuilder: (_) => const [PopupMenuItem(value: 'select', child: Text('Select tables'))],
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'select', child: Text('Select tables')),
+              PopupMenuItem(value: 'search', child: Text('Search in database')),
+              PopupMenuItem(value: 'objects', child: Text('Views, triggers and routines')),
+              PopupMenuItem(value: 'collation', child: Text('Change collation')),
+              PopupMenuItem(value: 'copy', child: Text('Copy database...')),
+            ],
           ),
         ],
       ),
@@ -392,6 +406,7 @@ class _TablesScreenState extends State<TablesScreen> {
                                         if (v == 'browse') _open('${t['name']}');
                                         if (v == 'structure') _open('${t['name']}', tab: 1);
                                         if (v == 'sql') _open('${t['name']}', tab: 2);
+                                        if (v == 'csv') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CsvImportScreen(db: widget.db, table: '${t['name']}'))).then((_) => _load());
                                         if (v == 'copy') _copyTable(t);
                                         if (v == 'props') _props(t);
                                         if (v == 'export') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ExportScreen(db: widget.db, table: '${t['name']}')));
@@ -404,6 +419,7 @@ class _TablesScreenState extends State<TablesScreen> {
                                         const PopupMenuItem(value: 'export', child: Text('Export')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'optimize', child: Text('Optimize')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'rename', child: Text('Rename')),
+                                        if (!_isView(t)) const PopupMenuItem(value: 'csv', child: Text('Import CSV...')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'copy', child: Text('Copy table...')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'props', child: Text('Properties...')),
                                         if (!_isView(t)) const PopupMenuItem(value: 'empty', child: Text('Empty (delete all rows)')),

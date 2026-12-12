@@ -5,6 +5,7 @@ import '../../core/db_api.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/theme.dart';
 import 'db_widgets.dart';
+import 'user_privs_screen.dart';
 
 class MysqlUsersScreen extends StatefulWidget {
   const MysqlUsersScreen({super.key});
@@ -103,10 +104,12 @@ class _MysqlUsersScreenState extends State<MysqlUsersScreen> {
                           subtitle: Text('Host: ${u['host']}  -  ${(u['dbs'] as List?)?.length ?? 0} database(s)'),
                           trailing: PopupMenuButton<String>(
                             onSelected: (v) {
+                              if (v == 'privs') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => UserPrivsScreen(user: '${u['name']}', host: '${u['host']}'))).then((_) => _load());
                               if (v == 'pw') _password(u);
                               if (v == 'del') _delete(u);
                             },
                             itemBuilder: (_) => const [
+                              PopupMenuItem(value: 'privs', child: Text('Privileges...')),
                               PopupMenuItem(value: 'pw', child: Text('Change password')),
                               PopupMenuItem(value: 'del', child: Text('Delete')),
                             ],
