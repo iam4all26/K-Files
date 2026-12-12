@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/workspace.dart';
+import 'cron/cron_screen.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/theme.dart';
@@ -201,7 +202,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 const Text('Other tools', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
                 const SizedBox(height: 8),
 
-                const ComingSoonCard(icon: Icons.event_repeat_outlined, title: 'Cron Jobs', subtitle: 'M-Cron'),
+                LiveToolCard(
+                  icon: Icons.event_repeat_outlined,
+                  title: 'Cron Jobs',
+                  subtitle: 'Scheduled tasks on your hosting',
+                  onTap: () => Workspace.I.open<void>(context, key: 'tool:cron', title: 'Cron Jobs', icon: Icons.event_repeat_outlined, builder: (_) => const CronScreen()),
+                ),
                 const ComingSoonCard(icon: Icons.language, title: 'Domains', subtitle: 'M-Domains'),
               ],
             ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/workspace.dart';
+import 'cron/cron_screen.dart';
 import '../core/api.dart';
 import '../core/storage.dart';
 import '../main.dart';
@@ -26,7 +27,12 @@ class ToolsScreen extends StatelessWidget {
             subtitle: 'Databases, tables, SQL and users',
             onTap: () => Workspace.I.open<void>(context, key: 'tool:db', title: 'Database', icon: Icons.storage_outlined, builder: (_) => const DatabaseManagerScreen()),
           ),
-          const ComingSoonCard(icon: Icons.event_repeat_outlined, title: 'Cron Jobs', subtitle: 'M-Cron'),
+          LiveToolCard(
+            icon: Icons.event_repeat_outlined,
+            title: 'Cron Jobs',
+            subtitle: 'Scheduled tasks on your hosting',
+            onTap: () => Workspace.I.open<void>(context, key: 'tool:cron', title: 'Cron Jobs', icon: Icons.event_repeat_outlined, builder: (_) => const CronScreen()),
+          ),
           const ComingSoonCard(icon: Icons.language, title: 'Domains', subtitle: 'M-Domains'),
           const ComingSoonCard(icon: Icons.merge_type, title: 'Git', subtitle: 'M-Git'),
           const ComingSoonCard(icon: Icons.restore_page_outlined, title: 'Restore', subtitle: 'M-Restore'),
