@@ -1454,30 +1454,6 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         ),
       );
 
-  Widget _diskPill() {
-    final used = (_stats['used'] as num?)?.toDouble();
-    final limit = (_stats['limit'] as num?)?.toDouble();
-    if (used == null || limit == null || limit <= 0) return const SizedBox.shrink();
-    return InkWell(
-      onTap: _loadStats,
-      borderRadius: BorderRadius.circular(22),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
-        decoration: BoxDecoration(color: Colors.white.withAlpha(30), borderRadius: BorderRadius.circular(22), border: Border.all(color: Colors.white24)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.dns_outlined, color: Colors.white, size: 24),
-          const SizedBox(width: 8),
-          Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(fmtBytes(used), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5)),
-            Text('of ${fmtBytes(limit)}', style: const TextStyle(color: Color(0xFFE4DAFF), fontSize: 11)),
-          ]),
-          const SizedBox(width: 8),
-          DiskRing(frac: used / limit, size: 38),
-        ]),
-      ),
-    );
-  }
-
   Widget _header() {
     return Container(
       padding: EdgeInsets.fromLTRB(12, MediaQuery.of(context).padding.top + 10, 12, 16),
@@ -1541,19 +1517,14 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
           ),
         ]),
         const SizedBox(height: 12),
-        Row(children: [
-          Expanded(
-            child: Container(
-              height: 50,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              alignment: Alignment.centerLeft,
-              decoration: BoxDecoration(color: Colors.white.withAlpha(30), borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.white24)),
-              child: _breadcrumb(onDark: true),
-            ),
-          ),
-          const SizedBox(width: 10),
-          _diskPill(),
-        ]),
+        Container(
+          height: 50,
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          alignment: Alignment.centerLeft,
+          decoration: BoxDecoration(color: Colors.white.withAlpha(30), borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.white24)),
+          child: _breadcrumb(onDark: true),
+        ),
       ]),
     );
   }

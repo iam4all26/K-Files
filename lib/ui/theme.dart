@@ -66,7 +66,9 @@ ThemeData buildTheme(Brightness b) {
       side: BorderSide(color: dark ? const Color(0xFF2D2552) : const Color(0xFFE0DAF3)),
       selectedColor: dark ? const Color(0xFF3B2A7A) : kPurpleSoft,
       backgroundColor: dark ? const Color(0xFF1A1433) : Colors.white,
-      labelStyle: const TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w600, fontSize: 13),
+      labelStyle: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w600, fontSize: 13, color: dark ? Colors.white : const Color(0xFF241C45)),
+      secondaryLabelStyle: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700, fontSize: 13, color: dark ? const Color(0xFFE4DAFF) : const Color(0xFF5B21D6)),
+      checkmarkColor: dark ? const Color(0xFFE4DAFF) : const Color(0xFF5B21D6),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       backgroundColor: primary,

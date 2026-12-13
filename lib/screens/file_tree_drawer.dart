@@ -38,16 +38,27 @@ class FileTreeDrawer extends StatefulWidget {
 }
 
 class _FileTreeDrawerState extends State<FileTreeDrawer> {
-  String _root = '.';
-  final Map<String, List<FileEntry>> _kids = {};
-  final Set<String> _open = {};
+  // Kept between openings, so the tree comes back exactly as it was, instantly.
+  static String _root = '.';
+  static final Map<String, List<FileEntry>> _kids = {};
+  static final Set<String> _open = {};
+
   final Set<String> _busy = {};
+  final GlobalKey _curKey = GlobalKey();
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _scrollToCurrent();
     _reveal();
+  }
+
+  void _scrollToCurrent() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _curKey.currentContext;
+      if (c != null) Scrollable.ensureVisible(c, alignment: 0.35, duration: Duration.zero);
+    });
   }
 
   List<String> _segs(String p) => p.split('/').where((s) => s.isNotEmpty && s != '.').toList();
@@ -56,9 +67,9 @@ class _FileTreeDrawerState extends State<FileTreeDrawer> {
 
   String _nameOf(String p) => p == '.' ? 'Home folder' : p.split('/').last;
 
-  Future<void> _load(String p) async {
-    if (_kids.containsKey(p) || _busy.contains(p)) return;
-    setState(() => _busy.add(p));
+  Future<void> _load(String p, {bool force = false}) async {
+    if ((!force && _kids.containsKey(p)) || _busy.contains(p)) return;
+    if (mounted) setState(() => _busy.add(p));
     try {
       final r = await ApiClient.I.list(p, hidden: widget.hidden, dirsOnly: true);
       final dirs = r.entries.where((e) => e.isDir).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
@@ -77,16 +88,32 @@ class _FileTreeDrawerState extends State<FileTreeDrawer> {
 
   /// Opens the tree down to the folder that is showing in the file list.
   Future<void> _reveal() async {
-    final segs = _segs(widget.cwd);
-    var p = _root;
-    await _load(p);
-    if (mounted) setState(() => _open.add(p));
-    for (final s in segs) {
-      if (!mounted) return;
-      p = _join(p, s);
-      await _load(p);
-      if (mounted) setState(() => _open.add(p));
+    final cwd = widget.cwd;
+    List<String> segs;
+    if (_root == '.') {
+      segs = _segs(cwd);
+    } else if (cwd == _root || cwd.startsWith('$_root/')) {
+      segs = _segs(cwd.substring(_root.length));
+    } else {
+      _root = '.'; // the open folder is outside the chosen root, so start from the home folder
+      segs = _segs(cwd);
     }
+    var p = _root;
+    final chain = <String>[p];
+    for (final s in segs) {
+      p = _join(p, s);
+      chain.add(p);
+    }
+    // open every folder on the way to the current one (instant when they are remembered)
+    for (final c in chain) {
+      await _load(c);
+      if (!mounted) return;
+      setState(() => _open.add(c));
+    }
+    _scrollToCurrent();
+    // pick up folders created or deleted since the tree was last open
+    await _load(chain.last, force: true);
+    if (mounted) _scrollToCurrent();
   }
 
   Future<void> _toggle(String p) async {
@@ -132,9 +159,10 @@ class _FileTreeDrawerState extends State<FileTreeDrawer> {
     final kids = _kids[p];
     final open = _open.contains(p);
     final loading = _busy.contains(p);
-    final current = p == widget.cwd || (p == '.' && widget.cwd == '.');
+    final current = p == widget.cwd;
     final hasKids = kids == null || kids.isNotEmpty;
     final row = Padding(
+      key: current ? _curKey : null,
       padding: EdgeInsets.only(left: 6.0 + depth * 18),
       child: Row(children: [
         SizedBox(
