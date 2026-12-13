@@ -16,6 +16,7 @@ import 'db/database_manager_screen.dart';
 import 'db/tables_screen.dart';
 import 'domains/domains_screen.dart';
 import 'editor_screen.dart';
+import 'settings_screen.dart';
 
 /// The dashboard. Same sections, colours and order as the website homepage.
 class HomeScreen extends StatefulWidget {
@@ -41,10 +42,6 @@ class HomeScreen extends StatefulWidget {
 const Color _cBlue = Color(0xFF2F6BFF);
 const Color _cAmber = Color(0xFFF59E0B);
 const Color _cViolet = Color(0xFF7351FF);
-const Color _cPink = Color(0xFFEC4899);
-const Color _cGreen = Color(0xFF12B886);
-const Color _cGrey = Color(0xFF9AA0B8);
-const Color _cBrand = Color(0xFF5B3DE0);
 
 String _num(int n) {
   final s = n.abs().toString();
@@ -75,7 +72,6 @@ class _HomeScreenState extends State<HomeScreen> {
   HomeData? _d;
   bool _failed = false;
   String _user = '';
-  String _typeRange = 'd30';
   int _fetchedAt = 0;
   Timer? _timer;
   final ValueNotifier<int> _tick = ValueNotifier<int>(0);
@@ -159,25 +155,16 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
 
-  // ---------- server clock ----------
-  int get _elapsedMs => DateTime.now().millisecondsSinceEpoch - _fetchedAt;
-
-  DateTime _wall(int unixSeconds) {
-    final off = _d?.offset;
-    if (off == null) return DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000);
-    return DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000, isUtc: true).add(Duration(seconds: off));
-  }
-
-  DateTime _serverNow() {
-    final d = _d;
-    if (d == null) return DateTime.now();
-    return _wall(d.now + _elapsedMs ~/ 1000);
-  }
-
+  // ---------- time: always the phone's own clock, so it matches your watch ----------
   String _when(int ts) {
     if (ts <= 0) return '-';
-    final w = _wall(ts);
-    return '${_p2(w.day)} ${_mon[w.month - 1]} ${w.year}, ${_p2(w.hour)}:${_p2(w.minute)}';
+    final w = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
+    return '${_p2(w.day)} ${_mon[w.month - 1]}, ${_p2(w.hour)}:${_p2(w.minute)}';
+  }
+
+  String _day(int ts) {
+    final w = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
+    return '${_p2(w.day)} ${_mon[w.month - 1]}';
   }
 
   String _whenDb(String m) {
@@ -185,6 +172,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final t = DateTime.tryParse('${m.replaceFirst(' ', 'T')}Z');
     return t == null ? '-' : _when(t.millisecondsSinceEpoch ~/ 1000);
   }
+
+  int get _elapsedMs => DateTime.now().millisecondsSinceEpoch - _fetchedAt;
 
   // ---------- actions ----------
   void _soon(String what) => toast(context, '$what is coming soon.');
@@ -213,135 +202,239 @@ class _HomeScreenState extends State<HomeScreen> {
     if (v == 'folder') widget.onOpenFolder(f.path.contains('/') ? f.path.substring(0, f.path.lastIndexOf('/')) : '.');
   }
 
-  // ---------- building blocks ----------
-  Color get _line => Theme.of(context).dividerColor;
+  List<String> _alerts() {
+    final d = _d;
+    if (d == null) return const [];
+    final a = <String>[];
+    if (d.diskLimit > 0 && d.diskUsed / d.diskLimit > 0.9) a.add('Disk is ${(d.diskUsed / d.diskLimit * 100).round()}% full');
+    if (!d.dbOk) a.add('MySQL is not connected');
+    if (d.php.isNotEmpty && !d.phpOk) a.add('PHP ${d.php} is outdated');
+    if ((d.load ?? 0) > 85) a.add('Server load is high (${d.load}%)');
+    if (d.ramTotal != null && d.ramTotal! > 0 && (d.ramUsed ?? 0) / d.ramTotal! > 0.9) a.add('RAM is almost full');
+    return a;
+  }
 
-  Widget _card({required IconData icon, required String title, Widget? trailing, required Widget child}) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-      decoration: BoxDecoration(color: context.cardBg, border: Border.all(color: _line), borderRadius: BorderRadius.circular(14)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Icon(icon, color: context.accent, size: 19),
-            const SizedBox(width: 10),
-            Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
-            if (trailing != null) trailing,
+  void _bell() {
+    final a = _alerts();
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: context.panel,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Notifications', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 12),
+            if (a.isEmpty)
+              const ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.check_circle, color: Color(0xFF22C55E)), title: Text('All good'), subtitle: Text('No warnings from your server.'))
+            else
+              for (final t in a) ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.warning_amber_rounded, color: Color(0xFFF59E0B)), title: Text(t)),
           ]),
-          const SizedBox(height: 14),
-          child,
-        ],
+        ),
       ),
     );
   }
 
-  Widget _viewAll(VoidCallback onTap) => OutlinedButton(
-        onPressed: onTap,
-        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 32), padding: const EdgeInsets.symmetric(horizontal: 12), visualDensity: VisualDensity.compact),
-        child: const Text('View All', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+  // ---------- small building blocks ----------
+  Color get _line => context.line;
+
+  Widget _panel({required Widget child, EdgeInsetsGeometry padding = const EdgeInsets.all(14), VoidCallback? onTap}) => Container(
+        decoration: BoxDecoration(
+          color: context.panel,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: _line),
+          boxShadow: [BoxShadow(color: const Color(0xFF6D28D9).withAlpha(context.isDark ? 0 : 18), blurRadius: 14, offset: const Offset(0, 5))],
+        ),
+        child: onTap == null
+            ? Padding(padding: padding, child: child)
+            : Material(color: Colors.transparent, child: InkWell(borderRadius: BorderRadius.circular(22), onTap: onTap, child: Padding(padding: padding, child: child))),
       );
 
-  Widget _meter(double pct) {
-    final p = pct.clamp(0, 100).toDouble();
-    final color = p > 90 ? const Color(0xFFEF4444) : (p > 75 ? _cAmber : const Color(0xFF22C55E));
-    return Container(
-      width: 70,
-      height: 7,
-      decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(9)),
-      alignment: Alignment.centerLeft,
-      child: FractionallySizedBox(widthFactor: p / 100, child: Container(decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(9)))),
-    );
-  }
+  Widget _title(IconData icon, String text, {Widget? trailing}) => Row(children: [
+        Icon(icon, color: context.accent, size: 22),
+        const SizedBox(width: 9),
+        Expanded(child: Text(text, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+        if (trailing != null) trailing,
+      ]);
 
   Widget _pill(String text, bool ok) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 3),
-        decoration: BoxDecoration(color: ok ? const Color(0x2917B583) : const Color(0x26E5484D), borderRadius: BorderRadius.circular(99)),
-        child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: ok ? const Color(0xFF0E8A63) : const Color(0xFFC0262B))),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        decoration: BoxDecoration(color: ok ? const Color(0xFF16A34A) : const Color(0xFFDC2626), borderRadius: BorderRadius.circular(99)),
+        child: Text(text, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Colors.white)),
       );
 
-  // ---------- hero ----------
-  Widget _hero() {
-    final d = _d;
+  // ---------- header + welcome card ----------
+  Widget _welcome() {
     return Container(
-      padding: EdgeInsets.fromLTRB(18, MediaQuery.of(context).padding.top + 16, 18, 18),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(colors: [Color(0xFF120F3D), Color(0xFF1B1560), Color(0xFF241A7A)], stops: [0, 0.6, 1], begin: Alignment.centerLeft, end: Alignment.centerRight),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: [Colors.white.withAlpha(34), Colors.white.withAlpha(12)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: Colors.white.withAlpha(60)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF8D5CFF), Color(0xFF5B3DE0)], begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(16)),
-              child: const Icon(Icons.layers, color: Colors.white, size: 26),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_user.isEmpty ? 'Welcome back' : 'Welcome back, $_user', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 4),
-                const Text('Manage your files, databases, domains and server from one place.', style: TextStyle(color: Color(0xFFC3C8F0), fontSize: 13)),
-              ]),
-            ),
-            const ThemeToggleButton(color: Colors.white),
-          ]),
-          const SizedBox(height: 16),
-          ValueListenableBuilder<int>(
-            valueListenable: _tick,
-            builder: (_, __, ___) {
-              final w = _serverNow();
-              final h12 = w.hour % 12 == 0 ? 12 : w.hour % 12;
-              final up = d?.uptime == null ? null : d!.uptime! + _elapsedMs ~/ 1000;
-              final off = _failed && d == null;
-              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${_wd[w.weekday - 1]}, ${_p2(w.day)} ${_mon[w.month - 1]} ${w.year}', style: const TextStyle(color: Color(0xFFC3C8F0), fontSize: 13)),
-                Text('${_p2(h12)}:${_p2(w.minute)} ${w.hour < 12 ? 'AM' : 'PM'}', style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w700, height: 1.2)),
-                const SizedBox(height: 2),
-                Row(children: [
-                  Icon(Icons.circle, size: 9, color: off ? const Color(0xFFFF8A8F) : const Color(0xFF38E1A0)),
-                  const SizedBox(width: 6),
-                  Text(off ? 'Could not load data' : 'Server Online', style: TextStyle(color: off ? const Color(0xFFFF8A8F) : const Color(0xFF38E1A0), fontWeight: FontWeight.w700, fontSize: 13)),
-                ]),
-                const SizedBox(height: 2),
-                Text(up == null ? 'Uptime: -' : 'Uptime: ${up ~/ 86400} days, ${up % 86400 ~/ 3600} hours, ${up % 3600 ~/ 60} minutes', style: const TextStyle(color: Color(0xFFC3C8F0), fontSize: 12)),
-              ]);
-            },
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(_user.isEmpty ? 'Welcome back' : 'Welcome back, $_user', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 6),
+              const Text('Manage your files, databases, domains and server from one place.', style: TextStyle(color: Color(0xFFE4DAFF), fontSize: 14, height: 1.35)),
+            ]),
           ),
-        ],
-      ),
-    );
-  }
-
-  // ---------- stats ----------
-  Widget _stat(double w, IconData icon, Color color, String label, String value, String sub, VoidCallback onTap) {
-    return SizedBox(
-      width: w,
-      child: Material(
-        color: context.cardBg,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: _line)),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(children: [
-              Container(width: 46, height: 46, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(13)), child: Icon(icon, color: Colors.white, size: 21)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontWeight: FontWeight.w600, fontSize: 12.5)),
-                  Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, height: 1.2)),
-                  if (sub.isNotEmpty) Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 11)),
-                ]),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 84,
+            height: 76,
+            child: Stack(clipBehavior: Clip.none, children: [
+              const Positioned(left: 0, top: 0, child: Icon(Icons.dns_rounded, size: 70, color: Color(0xFFD8CCFF))),
+              Positioned(
+                right: -2,
+                bottom: 0,
+                child: Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: const BoxDecoration(gradient: kBrandGradient, shape: BoxShape.circle),
+                  child: const Icon(Icons.cloud, color: Colors.white, size: 22),
+                ),
               ),
             ]),
           ),
+        ]),
+        const SizedBox(height: 14),
+        ValueListenableBuilder<int>(
+          valueListenable: _tick,
+          builder: (_, __, ___) {
+            final w = DateTime.now();
+            final h12 = w.hour % 12 == 0 ? 12 : w.hour % 12;
+            final d = _d;
+            final up = d?.uptime == null ? null : d!.uptime! + _elapsedMs ~/ 1000;
+            final off = _failed && d == null;
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const Icon(Icons.calendar_today_outlined, color: Color(0xFFE4DAFF), size: 19),
+                const SizedBox(width: 8),
+                Expanded(child: Text('${_wd[w.weekday - 1]}, ${_p2(w.day)} ${_mon[w.month - 1]} ${w.year}', style: const TextStyle(color: Colors.white, fontSize: 14.5))),
+                Container(width: 1, height: 26, color: Colors.white24),
+                const SizedBox(width: 10),
+                const Icon(Icons.access_time, color: Color(0xFFE4DAFF), size: 22),
+                const SizedBox(width: 6),
+                Text('${_p2(h12)}:${_p2(w.minute)} ${w.hour < 12 ? 'AM' : 'PM'}', style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800)),
+              ]),
+              const SizedBox(height: 12),
+              Row(children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  decoration: BoxDecoration(color: off ? const Color(0x44DC2626) : const Color(0x4422C55E), borderRadius: BorderRadius.circular(99)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.circle, size: 11, color: off ? const Color(0xFFFF8A8F) : const Color(0xFF4ADE80)),
+                    const SizedBox(width: 7),
+                    Text(off ? 'Could not load' : 'Server Online', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5)),
+                  ]),
+                ),
+                const SizedBox(width: 12),
+                Expanded(child: Text(up == null ? 'Uptime: -' : 'Uptime: ${up ~/ 86400} days, ${up % 86400 ~/ 3600} hours, ${up % 3600 ~/ 60} minutes', maxLines: 2, style: const TextStyle(color: Color(0xFFE4DAFF), fontSize: 12.5))),
+              ]),
+            ]);
+          },
         ),
+      ]),
+    );
+  }
+
+  Widget _top() {
+    final alerts = _alerts();
+    return Container(
+      padding: EdgeInsets.fromLTRB(10, MediaQuery.of(context).padding.top + 8, 10, 18),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: context.isDark ? const [Color(0xFF2A1670), Color(0xFF0D0A1F)] : const [Color(0xFF7A2BF0), Color(0xFF5B21D6)], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
+      ),
+      child: Column(children: [
+        Row(children: [
+          Builder(builder: (ctx) => IconButton(icon: const Icon(Icons.menu, color: Colors.white, size: 28), onPressed: () => Scaffold.of(ctx).openDrawer())),
+          const BrandIcon(Icons.dns_rounded, size: 46),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Kainuwa Panel', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800)),
+              Text('Hosting Control Panel', style: TextStyle(color: Color(0xFFE4DAFF), fontSize: 13)),
+            ]),
+          ),
+          const ThemeToggleButton(color: Colors.white),
+          Stack(children: [
+            IconButton(icon: const Icon(Icons.notifications_none, color: Colors.white, size: 28), onPressed: _bell),
+            if (alerts.isNotEmpty) Positioned(right: 10, top: 10, child: Container(width: 11, height: 11, decoration: BoxDecoration(color: const Color(0xFFFF4D6D), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.5)))),
+          ]),
+        ]),
+        const SizedBox(height: 10),
+        _welcome(),
+      ]),
+    );
+  }
+
+  Widget _drawer() {
+    Widget item(IconData icon, String label, VoidCallback onTap) => ListTile(
+          leading: Icon(icon, color: context.accent),
+          title: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+          onTap: () {
+            Navigator.pop(context);
+            onTap();
+          },
+        );
+    return Drawer(
+      backgroundColor: context.panel,
+      child: ListView(padding: EdgeInsets.zero, children: [
+        Container(
+          padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 20, 20, 20),
+          decoration: BoxDecoration(gradient: LinearGradient(colors: context.heroColors, begin: Alignment.topLeft, end: Alignment.bottomRight)),
+          child: Row(children: [
+            const BrandIcon(Icons.dns_rounded, size: 52),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Kainuwa Panel', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
+                Text(_user.isEmpty ? 'Hosting Control Panel' : _user, style: const TextStyle(color: Color(0xFFE4DAFF), fontSize: 13)),
+              ]),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 6),
+        item(Icons.folder_outlined, 'Files', widget.onOpenFiles),
+        item(Icons.storage, 'Databases', _openDb),
+        item(Icons.language, 'Domains', _openDomains),
+        item(Icons.schedule, 'Cron Jobs', _openCron),
+        item(Icons.cloud_upload_outlined, 'Backups', () => widget.onOpenTab(3)),
+        const Divider(),
+        item(Icons.settings_outlined, 'Settings', () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const SettingsScreen()))),
+        ListTile(leading: const ThemeToggleButton(), title: const Text('Theme (System / Light / Dark)', style: TextStyle(fontWeight: FontWeight.w600))),
+      ]),
+    );
+  }
+
+  // ---------- stat tiles ----------
+  Widget _tile(double w, IconData icon, List<Color> grad, String value, String label, String sub, VoidCallback onTap, {bool subGreen = false}) {
+    return SizedBox(
+      width: w,
+      child: _panel(
+        padding: const EdgeInsets.fromLTRB(10, 12, 6, 12),
+        onTap: onTap,
+        child: Row(children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(gradient: LinearGradient(colors: grad, begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(14)),
+            child: Icon(icon, color: Colors.white, size: 22),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, height: 1.1))),
+              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 12.5)),
+              if (sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: subGreen ? const Color(0xFF16A34A) : context.muted, fontSize: 11.5, fontWeight: subGreen ? FontWeight.w700 : FontWeight.w500)),
+            ]),
+          ),
+          Icon(Icons.chevron_right, size: 17, color: context.muted),
+        ]),
       ),
     );
   }
@@ -349,17 +442,17 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _statsGrid() {
     final d = _d;
     const dots = '...';
-    final err = d != null && d.dbError.isNotEmpty ? (d.dbError.length > 60 ? d.dbError.substring(0, 60) : d.dbError) : 'Not connected';
     return LayoutBuilder(builder: (context, c) {
-      final w = (c.maxWidth - 12) / 2;
-      return Wrap(spacing: 12, runSpacing: 12, children: [
-        _stat(w, Icons.folder_outlined, _cBrand, 'Total Files', d == null ? dots : (d.hasFiles ? _num(d.filesTotal) : '-'),
-            d != null && d.hasFiles ? '+${_num(d.filesNew30)} changed this month${d.filesPartial ? ' (partial scan)' : ''}' : '', widget.onOpenFiles),
-        _stat(w, Icons.storage, _cBlue, 'Databases', d == null ? dots : (d.dbOk ? _num(d.dbCount) : '-'), d == null ? '' : (d.dbOk ? '${_sz(d.dbBytes)} total' : err), _openDb),
-        _stat(w, Icons.language, const Color(0xFF6C4CF0), 'Domains', d == null ? dots : (d.domains != null ? _num(d.domains!) : '-'), d == null ? '' : (d.domains != null ? d.domainsMain : 'cPanel not linked'), _openDomains),
-        _stat(w, Icons.schedule, _cGreen, 'Cron Jobs', d == null ? dots : (d.cron != null ? _num(d.cron!) : '-'), d == null ? '' : (d.cron != null ? 'scheduled tasks' : 'cPanel not linked'), _openCron),
-        _stat(w, Icons.cloud_upload, const Color(0xFFF5A300), 'Backups', d == null ? dots : (d.backups != null ? _num(d.backups!) : '-'),
-            d == null || d.backups == null ? '' : (d.backupsLast > 0 ? 'Last: ${_when(d.backupsLast)}' : 'No backup yet'), () => widget.onOpenTab(3)),
+      final w3 = (c.maxWidth - 16) / 3;
+      final w2 = (c.maxWidth - 8) / 2;
+      return Wrap(spacing: 8, runSpacing: 8, children: [
+        _tile(w3, Icons.folder_outlined, const [Color(0xFF8B5CF6), Color(0xFF6D28D9)], d == null ? dots : (d.hasFiles ? _num(d.filesTotal) : '-'), 'Files',
+            d != null && d.hasFiles ? '+${_num(d.filesNew30)}' : '', widget.onOpenFiles, subGreen: true),
+        _tile(w3, Icons.storage, const [Color(0xFF3B82F6), Color(0xFF1D4ED8)], d == null ? dots : (d.dbOk ? _num(d.dbCount) : '-'), 'Databases', d == null ? '' : (d.dbOk ? _sz(d.dbBytes) : 'Not connected'), _openDb),
+        _tile(w3, Icons.language, const [Color(0xFF8B5CF6), Color(0xFF7C3AED)], d == null ? dots : (d.domains != null ? _num(d.domains!) : '-'), 'Domains', d == null ? '' : (d.domains != null ? '' : 'Not linked'), _openDomains),
+        _tile(w2, Icons.schedule, const [Color(0xFF22C55E), Color(0xFF15803D)], d == null ? dots : (d.cron != null ? _num(d.cron!) : '-'), 'Cron Jobs', d == null ? '' : (d.cron != null ? 'scheduled tasks' : 'cPanel not linked'), _openCron),
+        _tile(w2, Icons.cloud_upload, const [Color(0xFFFBBF24), Color(0xFFF59E0B)], d == null ? dots : (d.backups != null ? _num(d.backups!) : '-'), 'Backups',
+            d == null || d.backups == null ? '' : (d.backupsLast > 0 ? 'Last: ${_day(d.backupsLast)}' : 'No backup yet'), () => widget.onOpenTab(3)),
       ]);
     });
   }
@@ -381,284 +474,264 @@ class _HomeScreenState extends State<HomeScreen> {
       final sum = f + db + oth;
       final free = math.max(0, d.diskLimit - sum);
       final tot = (sum + free) == 0 ? 1 : (sum + free);
-      final segs = <(String, int, Color)>[('Files', f, _cBlue), ('Databases', db, _cAmber), ('Others', oth, _cViolet), ('Free Space', free, const Color(0xFFE3E6F2))];
+      final segs = <(String, int, Color)>[('Files', f, _cBlue), ('Databases', db, _cAmber), ('Others', oth, _cViolet), ('Free Space', free, const Color(0xFFB8BCD0))];
       total = '${_sz(d.diskLimit)} Total';
       body = Column(children: [
         Row(children: [
           SizedBox(
-            width: 128,
-            height: 128,
+            width: 124,
+            height: 124,
             child: Stack(alignment: Alignment.center, children: [
-              CustomPaint(size: const Size(128, 128), painter: _DonutPainter([for (final s in segs) (s.$2 / tot, s.$3)], context.soft)),
-              Text('${(used / d.diskLimit * 100).round()}%', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+              CustomPaint(size: const Size(124, 124), painter: _DonutPainter([for (final s in segs) (s.$2 / tot, s.$3)], context.soft)),
+              Column(mainAxisSize: MainAxisSize.min, children: [
+                Text('${(used / d.diskLimit * 100).round()}%', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, height: 1.1)),
+                Text('Used', style: TextStyle(color: context.muted, fontSize: 13)),
+              ]),
             ]),
           ),
           const SizedBox(width: 16),
           Expanded(
             child: Column(children: [
-              for (final s in segs)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
+              for (var i = 0; i < segs.length; i++)
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  decoration: BoxDecoration(border: i == segs.length - 1 ? null : Border(bottom: BorderSide(color: _line))),
                   child: Row(children: [
-                    Container(width: 11, height: 11, decoration: BoxDecoration(color: s.$3, shape: BoxShape.circle)),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(s.$1, style: TextStyle(color: context.muted, fontSize: 13))),
-                    Text(_sz(s.$2), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                    Container(width: 13, height: 13, decoration: BoxDecoration(color: segs[i].$3, shape: BoxShape.circle)),
+                    const SizedBox(width: 9),
+                    Expanded(child: Text(segs[i].$1, style: TextStyle(color: context.muted, fontSize: 13.5))),
+                    Text(_sz(segs[i].$2), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
                   ]),
                 ),
             ]),
           ),
         ]),
-        const SizedBox(height: 10),
-        Text('${_sz(used)} / ${_sz(d.diskLimit)}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-        Text('Used', style: TextStyle(color: context.muted, fontSize: 13)),
-      ]);
-    }
-    return _card(icon: Icons.description_outlined, title: 'Disk Usage', trailing: total == null ? null : Text(total, style: TextStyle(color: context.muted, fontSize: 13)), child: body);
-  }
-
-  // ---------- file types ----------
-  static const List<(String, String, Color)> _types = [
-    ('images', 'Images', _cBlue),
-    ('docs', 'Documents', _cAmber),
-    ('code', 'Code', _cViolet),
-    ('media', 'Media', _cPink),
-    ('archives', 'Archives', _cGreen),
-    ('other', 'Others', _cGrey),
-  ];
-
-  Widget _typesCard() {
-    final d = _d;
-    Widget body;
-    if (d == null || !d.hasFiles) {
-      body = Text(d == null ? 'Loading...' : 'No data', style: TextStyle(color: context.muted));
-    } else {
-      final t = _typeRange == 'all' ? d.typesAll : d.typesD30;
-      final mx = _types.map((y) => t[y.$1] ?? 0).fold<int>(0, math.max);
-      var top = math.max(4, (mx / 4).ceil()).toDouble();
-      final p = math.pow(10, (math.log(top) / math.ln10).floor()).toDouble();
-      final m = top / p;
-      top = (m <= 1 ? 1 : (m <= 2 ? 2 : (m <= 5 ? 5 : 10))) * p;
-      final maxV = top * 4;
-      body = Column(children: [
-        SizedBox(
-          height: 170,
-          child: CustomPaint(
-            painter: _GridPainter(top, context.muted, _line),
-            child: Padding(
-              padding: const EdgeInsets.only(left: 38),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                for (final y in _types)
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: FractionallySizedBox(
-                        widthFactor: 0.62,
-                        heightFactor: (((t[y.$1] ?? 0) / maxV)).clamp(0.012, 1.0).toDouble(),
-                        child: Container(decoration: BoxDecoration(color: y.$3, borderRadius: const BorderRadius.vertical(top: Radius.circular(6)))),
-                      ),
-                    ),
-                  ),
-              ]),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Padding(
-          padding: const EdgeInsets.only(left: 38),
+        const SizedBox(height: 12),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(14)),
           child: Row(children: [
-            for (final y in _types)
-              Expanded(
-                child: Column(children: [
-                  Text(y.$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 10.5)),
-                  Text(_num(t[y.$1] ?? 0), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
-                ]),
-              ),
+            Icon(Icons.storage_rounded, color: context.accent, size: 22),
+            const SizedBox(width: 10),
+            Text('${_sz(used)} / ${_sz(d.diskLimit)} Used', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
           ]),
         ),
       ]);
     }
-    return _card(
-      icon: Icons.description_outlined,
-      title: 'File Types',
-      trailing: PopupMenuButton<String>(
-        initialValue: _typeRange,
-        onSelected: (v) => setState(() => _typeRange = v),
-        itemBuilder: (_) => const [PopupMenuItem(value: 'd30', child: Text('Last 30 Days')), PopupMenuItem(value: 'all', child: Text('All time'))],
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(border: Border.all(color: _line), borderRadius: BorderRadius.circular(8)),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text(_typeRange == 'all' ? 'All time' : 'Last 30 Days', style: TextStyle(color: context.muted, fontSize: 12.5)),
-            Icon(Icons.arrow_drop_down, size: 18, color: context.muted),
-          ]),
-        ),
-      ),
-      child: body,
+    return _panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _title(Icons.album_outlined, 'Disk Usage', trailing: total == null ? null : Text(total, style: TextStyle(color: context.muted, fontSize: 13.5))),
+        const SizedBox(height: 14),
+        body,
+      ]),
     );
   }
 
   // ---------- server status ----------
-  Widget _ssRow(IconData icon, String label, {Widget? meter, String? value, Widget? pill, bool last = false}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 9),
-      decoration: BoxDecoration(border: last ? null : Border(bottom: BorderSide(color: _line))),
-      child: Row(children: [
-        Icon(icon, size: 18, color: context.muted),
-        const SizedBox(width: 10),
-        meter != null || value == null || value.length < 18 ? Expanded(child: Text(label, style: const TextStyle(fontSize: 13.5))) : Text(label, style: const TextStyle(fontSize: 13.5)),
-        if (meter != null) ...[meter, const SizedBox(width: 8)],
-        if (value != null)
-          meter != null || value.length < 18
-              ? Text(value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))
-              : Expanded(child: Text(value, textAlign: TextAlign.right, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
-        if (pill != null) ...[const SizedBox(width: 8), pill],
-      ]),
+  Widget _gauge(IconData icon, String label, String value, double pct, Color color) {
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(icon, size: 26, color: context.muted),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: TextStyle(color: context.muted, fontSize: 12.5)),
+                FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, height: 1.1))),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          Container(
+            height: 8,
+            decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(9)),
+            alignment: Alignment.centerLeft,
+            child: FractionallySizedBox(widthFactor: (pct / 100).clamp(0.0, 1.0).toDouble(), child: Container(decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(9)))),
+          ),
+        ]),
+      ),
     );
   }
 
   Widget _serverCard() {
     final d = _d;
-    if (d == null) return _card(icon: Icons.monitor_heart_outlined, title: 'Server Status', child: Text('Loading...', style: TextStyle(color: context.muted)));
-    final up = d.uptime;
-    return _card(
-      icon: Icons.monitor_heart_outlined,
-      title: 'Server Status',
-      trailing: _pill('Online', true),
-      child: Column(children: [
-        _ssRow(Icons.graphic_eq, 'Server Load', meter: d.load == null ? null : _meter(d.load!.toDouble()), value: d.load == null ? '-' : '${d.load}%'),
-        _ssRow(Icons.memory, 'RAM Usage',
-            meter: d.ramTotal == null || d.ramTotal == 0 ? null : _meter(d.ramUsed! / d.ramTotal! * 100),
-            value: d.ramTotal == null ? '-' : '${_sz(d.ramUsed ?? 0)} / ${_sz(d.ramTotal!)}'),
-        _ssRow(Icons.dns_outlined, 'Disk Usage',
-            meter: d.diskLimit > 0 ? _meter(d.diskUsed / d.diskLimit * 100) : null, value: d.diskLimit > 0 ? '${_sz(d.diskUsed)} / ${_sz(d.diskLimit)}' : '-'),
-        _ssRow(Icons.storage, 'MySQL', pill: _pill(d.dbOk ? 'Connected' : 'Not connected', d.dbOk)),
-        _ssRow(Icons.code, 'PHP Version', value: d.php, pill: _pill(d.phpOk ? 'Supported' : 'Outdated', d.phpOk)),
-        _ssRow(Icons.computer, 'System', value: d.os),
-        _ssRow(Icons.schedule, 'Uptime', value: up == null ? '-' : '${up ~/ 86400} days, ${up % 86400 ~/ 3600} hours', last: true),
+    if (d == null) {
+      return _panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [_title(Icons.monitor_heart_outlined, 'Server Status'), const SizedBox(height: 12), Text('Loading...', style: TextStyle(color: context.muted))]));
+    }
+    final ramPct = d.ramTotal != null && d.ramTotal! > 0 ? (d.ramUsed ?? 0) / d.ramTotal! * 100 : 0.0;
+    final diskPct = d.diskLimit > 0 ? d.diskUsed / d.diskLimit * 100 : 0.0;
+    return _panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _title(Icons.monitor_heart_outlined, 'Server Status', trailing: _pill('Online', true)),
+        const SizedBox(height: 14),
+        IntrinsicHeight(
+          child: Row(children: [
+            _gauge(Icons.speed, 'Load', d.load == null ? '-' : '${d.load}%', (d.load ?? 0).toDouble(), const Color(0xFFF59E0B)),
+            VerticalDivider(color: _line, width: 1),
+            _gauge(Icons.memory, 'RAM', d.ramTotal == null ? '-' : '${ramPct.round()}%', ramPct, _cViolet),
+            VerticalDivider(color: _line, width: 1),
+            _gauge(Icons.storage_rounded, 'Disk', d.diskLimit > 0 ? '${diskPct.round()}%' : '-', diskPct, const Color(0xFF22C55E)),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          _chip(Icons.storage, d.dbOk ? 'MySQL connected' : 'MySQL not connected', d.dbOk),
+          if (d.php.isNotEmpty) _chip(Icons.code, 'PHP ${d.php}', d.phpOk),
+          if (d.os.isNotEmpty) _chip(Icons.computer, d.os.length > 26 ? d.os.substring(0, 26) : d.os, true),
+        ]),
       ]),
     );
   }
 
-  // ---------- recent lists ----------
-  Widget _recentFilesCard() {
-    final d = _d;
-    Widget body;
-    if (d == null) {
-      body = Text('Loading...', style: TextStyle(color: context.muted));
-    } else if (d.recent.isEmpty) {
-      body = Center(child: Text('No files found.', style: TextStyle(color: context.muted)));
-    } else {
-      body = Column(children: [
-        for (var i = 0; i < d.recent.length; i++)
-          InkWell(
-            onTap: () => _fileAction(d.recent[i], 'open'),
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(0, 8, 0, 8),
-              decoration: BoxDecoration(border: i == d.recent.length - 1 ? null : Border(bottom: BorderSide(color: _line))),
-              child: Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(d.recent[i].name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                    Text('${_sz(d.recent[i].size)}  -  ${_when(d.recent[i].mtime)}', style: TextStyle(color: context.muted, fontSize: 12)),
-                  ]),
-                ),
-                PopupMenuButton<String>(
-                  icon: Icon(Icons.more_vert, size: 20, color: context.muted),
-                  onSelected: (v) => _fileAction(d.recent[i], v),
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'open', child: Text('Open')),
-                    PopupMenuItem(value: 'edit', child: Text('Edit')),
-                    PopupMenuItem(value: 'download', child: Text('Download')),
-                    PopupMenuItem(value: 'folder', child: Text('Open folder')),
-                  ],
-                ),
-              ]),
-            ),
-          ),
-      ]);
-    }
-    return _card(icon: Icons.description_outlined, title: 'Recent Files', trailing: _viewAll(widget.onOpenFiles), child: body);
+  Widget _chip(IconData icon, String text, bool ok) {
+    final c = ok ? const Color(0xFF16A34A) : const Color(0xFFDC2626);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(color: c.withAlpha(30), borderRadius: BorderRadius.circular(99)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 14, color: c), const SizedBox(width: 5), Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c))]),
+    );
   }
 
-  Widget _recentDbCard() {
-    final d = _d;
-    Widget body;
-    if (d == null) {
-      body = Text('Loading...', style: TextStyle(color: context.muted));
-    } else if (!d.dbOk) {
-      body = Center(child: Text('Database not connected. Open Database Manager to check the connection.', textAlign: TextAlign.center, style: TextStyle(color: context.muted)));
-    } else if (d.recentDbs.isEmpty) {
-      body = Center(child: Text('No databases yet.', style: TextStyle(color: context.muted)));
-    } else {
-      body = Column(children: [
-        for (var i = 0; i < d.recentDbs.length; i++)
-          InkWell(
-            onTap: () {
-              final name = d.recentDbs[i].name;
-              Workspace.I.open<void>(context, key: 'db:$name', title: name, icon: Icons.storage_outlined, builder: (_) => TablesScreen(db: name));
-            },
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 9),
-              decoration: BoxDecoration(border: i == d.recentDbs.length - 1 ? null : Border(bottom: BorderSide(color: _line))),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(d.recentDbs[i].name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                Text('${_num(d.recentDbs[i].tables)} tables  -  ${_sz(d.recentDbs[i].size)}  -  ${_whenDb(d.recentDbs[i].modified)}', style: TextStyle(color: context.muted, fontSize: 12)),
-              ]),
-            ),
+  // ---------- recent lists (side by side) ----------
+  Widget _miniCard(IconData icon, String title, VoidCallback onAll, List<Widget> rows, String empty) {
+    return Expanded(
+      child: _panel(
+        padding: const EdgeInsets.fromLTRB(12, 12, 6, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(icon, color: context.accent, size: 20),
+            const SizedBox(width: 6),
+            Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800))),
+          ]),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: GestureDetector(onTap: onAll, child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('View All >', style: TextStyle(color: context.accent, fontSize: 12.5, fontWeight: FontWeight.w700)))),
           ),
-      ]);
+          if (rows.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text(empty, style: TextStyle(color: context.muted, fontSize: 12.5))) else ...rows,
+        ]),
+      ),
+    );
+  }
+
+  Widget _miniRow(IconData icon, String name, String sub, {VoidCallback? onTap, PopupMenuButton<String>? menu}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(children: [
+          Container(width: 30, height: 30, decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(9)), child: Icon(icon, size: 17, color: context.accent)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+              Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 10.8)),
+            ]),
+          ),
+          if (menu != null) menu else const SizedBox(width: 8),
+        ]),
+      ),
+    );
+  }
+
+  Widget _recents() {
+    final d = _d;
+    final files = <Widget>[];
+    final dbs = <Widget>[];
+    if (d != null) {
+      for (final f in d.recent.take(2)) {
+        files.add(_miniRow(
+          Icons.description_outlined,
+          f.name,
+          '${_sz(f.size)} - ${_when(f.mtime)}',
+          onTap: () => _fileAction(f, 'open'),
+          menu: PopupMenuButton<String>(
+            padding: EdgeInsets.zero,
+            iconSize: 18,
+            icon: Icon(Icons.more_vert, size: 18, color: context.muted),
+            onSelected: (v) => _fileAction(f, v),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'open', child: Text('Open')),
+              PopupMenuItem(value: 'edit', child: Text('Edit')),
+              PopupMenuItem(value: 'download', child: Text('Download')),
+              PopupMenuItem(value: 'folder', child: Text('Open folder')),
+            ],
+          ),
+        ));
+      }
+      for (final b in d.recentDbs.take(2)) {
+        dbs.add(_miniRow(
+          Icons.storage_outlined,
+          b.name,
+          '${_sz(b.size)} - ${_whenDb(b.modified)}',
+          onTap: () => Workspace.I.open<void>(context, key: 'db:${b.name}', title: b.name, icon: Icons.storage_outlined, builder: (_) => TablesScreen(db: b.name)),
+          menu: PopupMenuButton<String>(
+            padding: EdgeInsets.zero,
+            iconSize: 18,
+            icon: Icon(Icons.more_vert, size: 18, color: context.muted),
+            onSelected: (_) => Workspace.I.open<void>(context, key: 'db:${b.name}', title: b.name, icon: Icons.storage_outlined, builder: (_) => TablesScreen(db: b.name)),
+            itemBuilder: (_) => const [PopupMenuItem(value: 'open', child: Text('Open tables'))],
+          ),
+        ));
+      }
     }
-    return _card(icon: Icons.storage, title: 'Recent Databases', trailing: _viewAll(_openDb), child: body);
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _miniCard(Icons.description_outlined, 'Recent Files', widget.onOpenFiles, files, d == null ? 'Loading...' : 'No files found.'),
+      const SizedBox(width: 10),
+      _miniCard(Icons.storage, 'Recent Databases', _openDb, dbs, d == null ? 'Loading...' : (d.dbOk ? 'No databases yet.' : 'Not connected.')),
+    ]);
   }
 
   // ---------- quick actions ----------
-  Widget _quickCard() {
-    Widget tile(double w, IconData icon, String label, Color bg, Color fg, VoidCallback onTap) {
-      return SizedBox(
-        width: w,
-        height: 92,
-        child: Material(
-          color: bg,
-          borderRadius: BorderRadius.circular(12),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
+  Widget _quick() {
+    Widget tile(IconData icon, String label, List<Color> grad, VoidCallback onTap, {Color fg = Colors.white}) {
+      return Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          child: GestureDetector(
             onTap: onTap,
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(icon, color: fg, size: 24),
-              const SizedBox(height: 9),
-              Text(label, textAlign: TextAlign.center, style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 13)),
-            ]),
+            child: Container(
+              height: 62,
+              decoration: BoxDecoration(gradient: LinearGradient(colors: grad, begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(14)),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(icon, color: fg, size: 24),
+                const SizedBox(height: 4),
+                FittedBox(fit: BoxFit.scaleDown, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Text(label, style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 11)))),
+              ]),
+            ),
           ),
         ),
       );
     }
 
-    return _card(
-      icon: Icons.bolt,
-      title: 'Quick Actions',
-      child: LayoutBuilder(builder: (context, c) {
-        final w = (c.maxWidth - 12) / 2;
-        return Wrap(spacing: 12, runSpacing: 12, children: [
-          tile(w, Icons.folder_outlined, 'File Manager', _cBrand, Colors.white, widget.onOpenFiles),
-          tile(w, Icons.storage, 'Create Database', _cBlue, Colors.white, () => _openDb(create: true)),
-          tile(w, Icons.language, 'Add Domain', const Color(0xFF16B36E), Colors.white, () => _openDomains(add: true)),
-          tile(w, Icons.schedule, 'New Cron Job', const Color(0xFFFBC400), const Color(0xFF1C1C28), () => _openCron(create: true)),
-          tile(w, Icons.cloud_upload, 'Backup Now', const Color(0xFFFFD6DC), const Color(0xFFD6263F), () => widget.onOpenTab(3)),
-          tile(w, Icons.settings, 'System Check', const Color(0xFFE3DCFF), _cBrand, () => _soon('System Check')),
-        ]);
-      }),
+    return _panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _title(Icons.bolt, 'Quick Actions'),
+        const SizedBox(height: 12),
+        Row(children: [
+          tile(Icons.folder_outlined, 'Files', const [Color(0xFF8B5CF6), Color(0xFF5B21D6)], widget.onOpenFiles),
+          tile(Icons.storage, 'Database', const [Color(0xFF3B82F6), Color(0xFF1D4ED8)], () => _openDb(create: true)),
+          tile(Icons.language, 'Domain', const [Color(0xFF22C55E), Color(0xFF15803D)], () => _openDomains(add: true)),
+          tile(Icons.schedule, 'Cron Job', const [Color(0xFFFBBF24), Color(0xFFF59E0B)], () => _openCron(create: true)),
+          tile(Icons.cloud_upload, 'Backup', const [Color(0xFFFB7185), Color(0xFFE11D48)], () => widget.onOpenTab(3)),
+          tile(Icons.settings, 'System', const [Color(0xFFE3DCFF), Color(0xFFD1C4FF)], () => _soon('System Check'), fg: const Color(0xFF5B21D6)),
+        ]),
+      ]),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    const gap = SizedBox(height: 14);
+    const gap = SizedBox(height: 12);
     return Scaffold(
+      backgroundColor: context.bg,
+      drawer: _drawer(),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _noting ? null : _quickNote,
-        icon: _noting ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.note_add_outlined),
+        icon: _noting ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.note_add_outlined),
         label: const Text('Quick note'),
       ),
       body: RefreshIndicator(
@@ -666,24 +739,10 @@ class _HomeScreenState extends State<HomeScreen> {
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
-            _hero(),
+            _top(),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 14, 12, 96),
-              child: Column(children: [
-                _statsGrid(),
-                gap,
-                _diskCard(),
-                gap,
-                _typesCard(),
-                gap,
-                _serverCard(),
-                gap,
-                _recentFilesCard(),
-                gap,
-                _recentDbCard(),
-                gap,
-                _quickCard(),
-              ]),
+              child: Column(children: [_statsGrid(), gap, _diskCard(), gap, _serverCard(), gap, _recents(), gap, _quick()]),
             ),
           ],
         ),
@@ -699,7 +758,7 @@ class _DonutPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final stroke = size.width * 5 / 42;
+    final stroke = size.width * 6 / 42;
     final rect = Rect.fromLTWH(stroke / 2, stroke / 2, size.width - stroke, size.height - stroke);
     final base = Paint()
       ..style = PaintingStyle.stroke
@@ -726,31 +785,4 @@ class _DonutPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _DonutPainter old) => old.segs != segs || old.track != track;
-}
-
-class _GridPainter extends CustomPainter {
-  final double top;
-  final Color text;
-  final Color line;
-  _GridPainter(this.top, this.text, this.line);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = line
-      ..strokeWidth = 1;
-    for (var i = 0; i <= 4; i++) {
-      final y = size.height - i / 4 * size.height;
-      final yy = i == 0 ? size.height - 0.5 : (i == 4 ? 0.5 : y);
-      canvas.drawLine(Offset(34, yy), Offset(size.width, yy), paint);
-      final tp = TextPainter(
-        text: TextSpan(text: _num((top * i).round()), style: TextStyle(color: text, fontSize: 10.5)),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      tp.paint(canvas, Offset(30 - tp.width, math.max(0, math.min(size.height - tp.height, yy - tp.height / 2))));
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _GridPainter old) => old.top != top || old.text != text || old.line != line;
 }
