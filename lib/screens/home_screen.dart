@@ -42,6 +42,9 @@ class HomeScreen extends StatefulWidget {
 const Color _cBlue = Color(0xFF2F6BFF);
 const Color _cAmber = Color(0xFFF59E0B);
 const Color _cViolet = Color(0xFF7351FF);
+const Color _cPink = Color(0xFFEC4899);
+const Color _cGreen = Color(0xFF12B886);
+const Color _cGrey = Color(0xFF9AA0B8);
 
 String _num(int n) {
   final s = n.abs().toString();
@@ -73,6 +76,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _failed = false;
   String _user = '';
   int _fetchedAt = 0;
+  String _typeRange = 'd30';
   Timer? _timer;
   final ValueNotifier<int> _tick = ValueNotifier<int>(0);
 
@@ -430,7 +434,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, height: 1.1))),
               Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 12.5)),
-              if (sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: subGreen ? const Color(0xFF16A34A) : context.muted, fontSize: 11.5, fontWeight: subGreen ? FontWeight.w700 : FontWeight.w500)),
+              if (sub.isNotEmpty) Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: subGreen ? const Color(0xFF16A34A) : context.muted, fontSize: 11.5, fontWeight: subGreen ? FontWeight.w700 : FontWeight.w500)),
             ]),
           ),
           Icon(Icons.chevron_right, size: 17, color: context.muted),
@@ -447,9 +451,9 @@ class _HomeScreenState extends State<HomeScreen> {
       final w2 = (c.maxWidth - 8) / 2;
       return Wrap(spacing: 8, runSpacing: 8, children: [
         _tile(w3, Icons.folder_outlined, const [Color(0xFF8B5CF6), Color(0xFF6D28D9)], d == null ? dots : (d.hasFiles ? _num(d.filesTotal) : '-'), 'Files',
-            d != null && d.hasFiles ? '+${_num(d.filesNew30)}' : '', widget.onOpenFiles, subGreen: true),
-        _tile(w3, Icons.storage, const [Color(0xFF3B82F6), Color(0xFF1D4ED8)], d == null ? dots : (d.dbOk ? _num(d.dbCount) : '-'), 'Databases', d == null ? '' : (d.dbOk ? _sz(d.dbBytes) : 'Not connected'), _openDb),
-        _tile(w3, Icons.language, const [Color(0xFF8B5CF6), Color(0xFF7C3AED)], d == null ? dots : (d.domains != null ? _num(d.domains!) : '-'), 'Domains', d == null ? '' : (d.domains != null ? '' : 'Not linked'), _openDomains),
+            d != null && d.hasFiles ? '+${_num(d.filesNew30)} this month${d.filesPartial ? ' (partial)' : ''}' : '', widget.onOpenFiles, subGreen: true),
+        _tile(w3, Icons.storage, const [Color(0xFF3B82F6), Color(0xFF1D4ED8)], d == null ? dots : (d.dbOk ? _num(d.dbCount) : '-'), 'Databases', d == null ? '' : (d.dbOk ? '${_sz(d.dbBytes)} total' : 'Not connected'), _openDb),
+        _tile(w3, Icons.language, const [Color(0xFF8B5CF6), Color(0xFF7C3AED)], d == null ? dots : (d.domains != null ? _num(d.domains!) : '-'), 'Domains', d == null ? '' : (d.domains != null ? d.domainsMain : 'cPanel not linked'), _openDomains),
         _tile(w2, Icons.schedule, const [Color(0xFF22C55E), Color(0xFF15803D)], d == null ? dots : (d.cron != null ? _num(d.cron!) : '-'), 'Cron Jobs', d == null ? '' : (d.cron != null ? 'scheduled tasks' : 'cPanel not linked'), _openCron),
         _tile(w2, Icons.cloud_upload, const [Color(0xFFFBBF24), Color(0xFFF59E0B)], d == null ? dots : (d.backups != null ? _num(d.backups!) : '-'), 'Backups',
             d == null || d.backups == null ? '' : (d.backupsLast > 0 ? 'Last: ${_day(d.backupsLast)}' : 'No backup yet'), () => widget.onOpenTab(3)),
@@ -528,8 +532,94 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // ---------- file types (back on the page, in the new style) ----------
+  static const List<(String, String, Color)> _types = [
+    ('images', 'Images', _cBlue),
+    ('docs', 'Documents', _cAmber),
+    ('code', 'Code', _cViolet),
+    ('media', 'Media', _cPink),
+    ('archives', 'Archives', _cGreen),
+    ('other', 'Others', _cGrey),
+  ];
+
+  Widget _typesCard() {
+    final d = _d;
+    Widget body;
+    if (d == null || !d.hasFiles) {
+      body = Text(d == null ? 'Loading...' : 'No data', style: TextStyle(color: context.muted));
+    } else {
+      final t = _typeRange == 'all' ? d.typesAll : d.typesD30;
+      final mx = _types.map((y) => t[y.$1] ?? 0).fold<int>(0, math.max);
+      var top = math.max(4, (mx / 4).ceil()).toDouble();
+      final p = math.pow(10, (math.log(top) / math.ln10).floor()).toDouble();
+      final m = top / p;
+      top = (m <= 1 ? 1 : (m <= 2 ? 2 : (m <= 5 ? 5 : 10))) * p;
+      final maxV = top * 4;
+      body = Column(children: [
+        SizedBox(
+          height: 170,
+          child: CustomPaint(
+            painter: _GridPainter(top, context.muted, _line),
+            child: Padding(
+              padding: const EdgeInsets.only(left: 38),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (final y in _types)
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: FractionallySizedBox(
+                        widthFactor: 0.62,
+                        heightFactor: (((t[y.$1] ?? 0) / maxV)).clamp(0.012, 1.0).toDouble(),
+                        child: Container(decoration: BoxDecoration(color: y.$3, borderRadius: const BorderRadius.vertical(top: Radius.circular(6)))),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.only(left: 38),
+          child: Row(children: [
+            for (final y in _types)
+              Expanded(
+                child: Column(children: [
+                  Text(y.$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 10.5)),
+                  Text(_num(t[y.$1] ?? 0), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                ]),
+              ),
+          ]),
+        ),
+      ]);
+    }
+    return _panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _title(
+          Icons.bar_chart_rounded,
+          'File Types',
+          trailing: PopupMenuButton<String>(
+            initialValue: _typeRange,
+            onSelected: (v) => setState(() => _typeRange = v),
+            itemBuilder: (_) => const [PopupMenuItem(value: 'd30', child: Text('Last 30 Days')), PopupMenuItem(value: 'all', child: Text('All time'))],
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(border: Border.all(color: _line), borderRadius: BorderRadius.circular(10)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(_typeRange == 'all' ? 'All time' : 'Last 30 Days', style: TextStyle(color: context.muted, fontSize: 12.5)),
+                Icon(Icons.arrow_drop_down, size: 18, color: context.muted),
+              ]),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        body,
+      ]),
+    );
+  }
+
   // ---------- server status ----------
-  Widget _gauge(IconData icon, String label, String value, double pct, Color color) {
+  Widget _gauge(IconData icon, String label, String value, double pct, Color color, {String sub = ''}) {
     return Expanded(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -551,6 +641,7 @@ class _HomeScreenState extends State<HomeScreen> {
             alignment: Alignment.centerLeft,
             child: FractionallySizedBox(widthFactor: (pct / 100).clamp(0.0, 1.0).toDouble(), child: Container(decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(9)))),
           ),
+          if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 5), child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 10.5))),
         ]),
       ),
     );
@@ -571,27 +662,33 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Row(children: [
             _gauge(Icons.speed, 'Load', d.load == null ? '-' : '${d.load}%', (d.load ?? 0).toDouble(), const Color(0xFFF59E0B)),
             VerticalDivider(color: _line, width: 1),
-            _gauge(Icons.memory, 'RAM', d.ramTotal == null ? '-' : '${ramPct.round()}%', ramPct, _cViolet),
+            _gauge(Icons.memory, 'RAM', d.ramTotal == null ? '-' : '${ramPct.round()}%', ramPct, _cViolet, sub: d.ramTotal == null ? '' : '${_sz(d.ramUsed ?? 0)} / ${_sz(d.ramTotal!)}'),
             VerticalDivider(color: _line, width: 1),
-            _gauge(Icons.storage_rounded, 'Disk', d.diskLimit > 0 ? '${diskPct.round()}%' : '-', diskPct, const Color(0xFF22C55E)),
+            _gauge(Icons.storage_rounded, 'Disk', d.diskLimit > 0 ? '${diskPct.round()}%' : '-', diskPct, const Color(0xFF22C55E), sub: d.diskLimit > 0 ? '${_sz(d.diskUsed)} / ${_sz(d.diskLimit)}' : ''),
           ]),
         ),
         const SizedBox(height: 14),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          _chip(Icons.storage, d.dbOk ? 'MySQL connected' : 'MySQL not connected', d.dbOk),
-          if (d.php.isNotEmpty) _chip(Icons.code, 'PHP ${d.php}', d.phpOk),
-          if (d.os.isNotEmpty) _chip(Icons.computer, d.os.length > 26 ? d.os.substring(0, 26) : d.os, true),
-        ]),
+        const SizedBox(height: 4),
+        _detail(Icons.storage, 'MySQL', pill: _pill(d.dbOk ? 'Connected' : 'Not connected', d.dbOk)),
+        _detail(Icons.code, 'PHP Version', value: d.php, pill: _pill(d.phpOk ? 'Supported' : 'Outdated', d.phpOk)),
+        _detail(Icons.computer, 'System', value: d.os),
+        _detail(Icons.schedule, 'Uptime', value: d.uptime == null ? '-' : '${d.uptime! ~/ 86400} days, ${d.uptime! % 86400 ~/ 3600} hours', last: true),
       ]),
     );
   }
 
-  Widget _chip(IconData icon, String text, bool ok) {
-    final c = ok ? const Color(0xFF16A34A) : const Color(0xFFDC2626);
+  Widget _detail(IconData icon, String label, {String? value, Widget? pill, bool last = false}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(color: c.withAlpha(30), borderRadius: BorderRadius.circular(99)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 14, color: c), const SizedBox(width: 5), Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c))]),
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      decoration: BoxDecoration(border: last ? null : Border(bottom: BorderSide(color: _line))),
+      child: Row(children: [
+        Icon(icon, size: 19, color: context.muted),
+        const SizedBox(width: 10),
+        Text(label, style: const TextStyle(fontSize: 13.5)),
+        const SizedBox(width: 10),
+        if (value != null) Expanded(child: Text(value, textAlign: TextAlign.right, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))) else const Spacer(),
+        if (pill != null) ...[const SizedBox(width: 8), pill],
+      ]),
     );
   }
 
@@ -642,7 +739,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final files = <Widget>[];
     final dbs = <Widget>[];
     if (d != null) {
-      for (final f in d.recent.take(2)) {
+      for (final f in d.recent) {
         files.add(_miniRow(
           Icons.description_outlined,
           f.name,
@@ -662,11 +759,11 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ));
       }
-      for (final b in d.recentDbs.take(2)) {
+      for (final b in d.recentDbs) {
         dbs.add(_miniRow(
           Icons.storage_outlined,
           b.name,
-          '${_sz(b.size)} - ${_whenDb(b.modified)}',
+          '${_num(b.tables)} tables - ${_sz(b.size)} - ${_whenDb(b.modified)}',
           onTap: () => Workspace.I.open<void>(context, key: 'db:${b.name}', title: b.name, icon: Icons.storage_outlined, builder: (_) => TablesScreen(db: b.name)),
           menu: PopupMenuButton<String>(
             padding: EdgeInsets.zero,
@@ -681,7 +778,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _miniCard(Icons.description_outlined, 'Recent Files', widget.onOpenFiles, files, d == null ? 'Loading...' : 'No files found.'),
       const SizedBox(width: 10),
-      _miniCard(Icons.storage, 'Recent Databases', _openDb, dbs, d == null ? 'Loading...' : (d.dbOk ? 'No databases yet.' : 'Not connected.')),
+      _miniCard(Icons.storage, 'Recent Databases', _openDb, dbs, d == null ? 'Loading...' : (d.dbOk ? 'No databases yet.' : 'Database not connected. Open Database Manager to check the connection.')),
     ]);
   }
 
@@ -742,7 +839,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _top(),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 14, 12, 96),
-              child: Column(children: [_statsGrid(), gap, _diskCard(), gap, _serverCard(), gap, _recents(), gap, _quick()]),
+              child: Column(children: [_statsGrid(), gap, _diskCard(), gap, _typesCard(), gap, _serverCard(), gap, _recents(), gap, _quick()]),
             ),
           ],
         ),
@@ -785,4 +882,31 @@ class _DonutPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _DonutPainter old) => old.segs != segs || old.track != track;
+}
+
+class _GridPainter extends CustomPainter {
+  final double top;
+  final Color text;
+  final Color line;
+  _GridPainter(this.top, this.text, this.line);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = line
+      ..strokeWidth = 1;
+    for (var i = 0; i <= 4; i++) {
+      final y = size.height - i / 4 * size.height;
+      final yy = i == 0 ? size.height - 0.5 : (i == 4 ? 0.5 : y);
+      canvas.drawLine(Offset(34, yy), Offset(size.width, yy), paint);
+      final tp = TextPainter(
+        text: TextSpan(text: _num((top * i).round()), style: TextStyle(color: text, fontSize: 10.5)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(30 - tp.width, math.max(0, math.min(size.height - tp.height, yy - tp.height / 2))));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GridPainter old) => old.top != top || old.text != text || old.line != line;
 }
