@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/workspace.dart';
+import '../ui/theme.dart';
 import 'files_screen.dart';
 import 'home_screen.dart';
 import 'more_screens.dart';
@@ -108,18 +109,7 @@ class _ShellState extends State<Shell> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (_ws.tabs.isNotEmpty && !(inTab && keyboard)) _TabStrip(ws: _ws, bottomSafe: inTab),
-                if (!inTab)
-                  NavigationBar(
-                    selectedIndex: _tab,
-                    onDestinationSelected: (i) => setState(() => _tab = i),
-                    destinations: const [
-                      NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-                      NavigationDestination(icon: Icon(Icons.folder_outlined), selectedIcon: Icon(Icons.folder), label: 'Files'),
-                      NavigationDestination(icon: Icon(Icons.apps_outlined), selectedIcon: Icon(Icons.apps), label: 'Tools'),
-                      NavigationDestination(icon: Icon(Icons.cloud_upload_outlined), selectedIcon: Icon(Icons.cloud_upload), label: 'Backups'),
-                      NavigationDestination(icon: Icon(Icons.more_horiz), selectedIcon: Icon(Icons.more_horiz), label: 'More'),
-                    ],
-                  ),
+                if (!inTab) _FloatNav(index: _tab, onTap: (i) => setState(() => _tab = i)),
               ],
             ),
           );
@@ -226,6 +216,60 @@ class _TabStrip extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The floating bottom bar: a rounded panel, the active tab is a gradient pill.
+class _FloatNav extends StatelessWidget {
+  final int index;
+  final ValueChanged<int> onTap;
+  const _FloatNav({required this.index, required this.onTap});
+
+  static const List<(IconData, IconData, String)> _items = [
+    (Icons.home_outlined, Icons.home_rounded, 'Home'),
+    (Icons.folder_outlined, Icons.folder_rounded, 'Files'),
+    (Icons.apps_outlined, Icons.apps_rounded, 'Tools'),
+    (Icons.cloud_upload_outlined, Icons.cloud_upload_rounded, 'Backups'),
+    (Icons.more_horiz, Icons.more_horiz, 'More'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12, 6, 12, MediaQuery.of(context).padding.bottom + 8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+        decoration: BoxDecoration(
+          color: context.panel,
+          borderRadius: BorderRadius.circular(30),
+          border: Border.all(color: context.line),
+          boxShadow: [BoxShadow(color: const Color(0xFF6D28D9).withAlpha(context.isDark ? 40 : 34), blurRadius: 18, offset: const Offset(0, 6))],
+        ),
+        child: Row(children: [
+          for (var i = 0; i < _items.length; i++)
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(22),
+                onTap: () => onTap(i),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: EdgeInsets.symmetric(horizontal: i == index ? 20 : 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      gradient: i == index ? kBrandGradient : null,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: i == index ? [BoxShadow(color: const Color(0xFF6D28D9).withAlpha(90), blurRadius: 10, offset: const Offset(0, 4))] : null,
+                    ),
+                    child: Icon(i == index ? _items[i].$2 : _items[i].$1, size: 24, color: i == index ? Colors.white : context.muted),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(_items[i].$3, style: TextStyle(fontSize: 11.5, fontWeight: i == index ? FontWeight.w800 : FontWeight.w600, color: i == index ? context.accent : context.muted)),
+                ]),
+              ),
+            ),
+        ]),
       ),
     );
   }

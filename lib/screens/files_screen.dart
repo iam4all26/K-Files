@@ -29,6 +29,7 @@ import 'html_preview_screen.dart';
 import 'markdown_preview_screen.dart';
 import 'editor_screen.dart';
 import 'extract_summary_screen.dart';
+import 'file_tree_drawer.dart';
 import 'font_preview_screen.dart';
 import 'media_player_screen.dart';
 import 'pdf_viewer_screen.dart';
@@ -77,6 +78,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
   final ScrollController _scroll = ScrollController();
   final Map<String, double> _offsets = {};
   bool _refreshing = false;
+  final GlobalKey<ScaffoldState> _sk = GlobalKey<ScaffoldState>();
   Map<String, dynamic> _stats = ApiClient.I.lastStats;
   final TextEditingController _searchCtl = TextEditingController();
 
@@ -1409,33 +1411,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         }
       });
 
-  Widget _actionBtn(String label, IconData icon, VoidCallback onTap, {bool filled = false}) {
-    final child = Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 18),
-        const SizedBox(width: 6),
-        Flexible(child: Text(label, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14))),
-      ],
-    );
-    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
-    const pad = EdgeInsets.symmetric(horizontal: 8);
-    return Expanded(
-      child: SizedBox(
-        height: 44,
-        child: filled
-            ? FilledButton(onPressed: onTap, style: FilledButton.styleFrom(foregroundColor: Colors.white, padding: pad, shape: shape), child: child)
-            : OutlinedButton(
-                onPressed: onTap,
-                style: OutlinedButton.styleFrom(foregroundColor: context.accent, side: BorderSide(color: context.accent), padding: pad, shape: shape),
-                child: child,
-              ),
-      ),
-    );
-  }
-
-  Widget _breadcrumb() {
+  Widget _breadcrumb({bool onDark = false}) {
     final segs = pathSegments(cwd);
     if (_crumbFor != cwd) {
       _crumbFor = cwd;
@@ -1451,14 +1427,14 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
-          InkWell(onTap: () => _open('.'), child: Padding(padding: const EdgeInsets.all(6), child: Icon(Icons.home, color: context.accent))),
+          InkWell(onTap: () => _open('.'), child: Padding(padding: const EdgeInsets.all(6), child: Icon(Icons.home, color: onDark ? Colors.white : context.accent))),
           for (var i = 0; i < segs.length; i++) ...[
-            Icon(Icons.chevron_right, size: 18, color: context.muted),
+            Icon(Icons.chevron_right, size: 18, color: onDark ? Colors.white70 : context.muted),
             InkWell(
               onTap: () => _open(segs.sublist(0, i + 1).join('/')),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                child: Text(segs[i], style: TextStyle(fontWeight: i == segs.length - 1 ? FontWeight.w600 : FontWeight.w500)),
+                child: Text(segs[i], style: TextStyle(color: onDark ? Colors.white : null, fontSize: 14, fontWeight: i == segs.length - 1 ? FontWeight.w800 : FontWeight.w500)),
               ),
             ),
           ],
@@ -1468,47 +1444,209 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     );
   }
 
-  Widget _toolbar() {
-    Widget b(IconData i, VoidCallback? f, {bool on = false}) => Expanded(
-          child: IconButton(
-            icon: Icon(i, color: on ? context.accent : null),
-            onPressed: f,
-            style: IconButton.styleFrom(backgroundColor: on ? context.soft : context.soft2),
-          ),
-        );
-    return Row(
-      children: [
-        b(Icons.arrow_back, _back.isEmpty ? null : _goBack),
-        b(Icons.arrow_forward, _fwd.isEmpty ? null : _goFwd),
-        b(Icons.arrow_upward, cwd == '.' ? null : () => _open(parentOf(cwd))),
-        b(Icons.refresh, _refresh),
-        b(_grid ? Icons.view_list : Icons.grid_view, () {
-          setState(() => _grid = !_grid);
-          Prefs.saveGridView(_grid);
-        }, on: _grid),
-        b(_hidden ? Icons.visibility : Icons.visibility_off, () {
-          setState(() => _hidden = !_hidden);
-          _refresh();
-        }, on: _hidden),
-      ],
+  // ---------- modern header, buttons and rows ----------
+  Widget _hdrBtn(IconData icon, VoidCallback onTap, {String? tip}) => Tooltip(
+        message: tip ?? '',
+        child: Material(
+          color: Colors.white.withAlpha(30),
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(borderRadius: BorderRadius.circular(14), onTap: onTap, child: SizedBox(width: 42, height: 42, child: Icon(icon, color: Colors.white, size: 23))),
+        ),
+      );
+
+  Widget _diskPill() {
+    final used = (_stats['used'] as num?)?.toDouble();
+    final limit = (_stats['limit'] as num?)?.toDouble();
+    if (used == null || limit == null || limit <= 0) return const SizedBox.shrink();
+    return InkWell(
+      onTap: _loadStats,
+      borderRadius: BorderRadius.circular(22),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
+        decoration: BoxDecoration(color: Colors.white.withAlpha(30), borderRadius: BorderRadius.circular(22), border: Border.all(color: Colors.white24)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.dns_outlined, color: Colors.white, size: 24),
+          const SizedBox(width: 8),
+          Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(fmtBytes(used), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5)),
+            Text('of ${fmtBytes(limit)}', style: const TextStyle(color: Color(0xFFE4DAFF), fontSize: 11)),
+          ]),
+          const SizedBox(width: 8),
+          DiskRing(frac: used / limit, size: 38),
+        ]),
+      ),
     );
   }
 
+  Widget _header() {
+    return Container(
+      padding: EdgeInsets.fromLTRB(12, MediaQuery.of(context).padding.top + 10, 12, 16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: context.isDark ? const [Color(0xFF2A1670), Color(0xFF0D0A1F)] : const [Color(0xFF7A2BF0), Color(0xFF5B21D6)], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(30)),
+      ),
+      child: Column(children: [
+        Row(children: [
+          _hdrBtn(Icons.menu, () => _sk.currentState?.openDrawer(), tip: 'File tree'),
+          const SizedBox(width: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            decoration: BoxDecoration(color: Colors.white.withAlpha(24), borderRadius: BorderRadius.circular(16)),
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.folder, color: kYellow, size: 24),
+              SizedBox(width: 8),
+              Text('KFiles', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
+            ]),
+          ),
+          const Spacer(),
+          Container(
+            decoration: BoxDecoration(color: Colors.white.withAlpha(30), borderRadius: BorderRadius.circular(14)),
+            child: const ThemeToggleButton(color: Colors.white),
+          ),
+          const SizedBox(width: 8),
+          _hdrBtn(Icons.search, () => _openSearch(_searchCtl.text.trim()), tip: 'Search'),
+          const SizedBox(width: 8),
+          PopupMenuButton<String>(
+            onSelected: (v) {
+              switch (v) {
+                case 'file':
+                  _mkfile();
+                  break;
+                case 'structure':
+                  _structure();
+                  break;
+                case 'trash':
+                  _open('.trash');
+                  break;
+                case 'sort':
+                  _sortSheet();
+                  break;
+                case 'size':
+                  _sizeSheet();
+                  break;
+                case 'all':
+                  setState(() => _sel.addAll(_view.map((e) => e.path)));
+                  break;
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'file', child: Text('New file')),
+              PopupMenuItem(value: 'structure', child: Text('Create structure')),
+              PopupMenuItem(value: 'sort', child: Text('Sort by...')),
+              PopupMenuItem(value: 'size', child: Text('Item size...')),
+              PopupMenuItem(value: 'all', child: Text('Select all')),
+              PopupMenuItem(value: 'trash', child: Text('Open trash')),
+            ],
+            child: Container(width: 42, height: 42, decoration: BoxDecoration(color: Colors.white.withAlpha(30), borderRadius: BorderRadius.circular(14)), child: const Icon(Icons.more_vert, color: Colors.white, size: 23)),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            child: Container(
+              height: 50,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              alignment: Alignment.centerLeft,
+              decoration: BoxDecoration(color: Colors.white.withAlpha(30), borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.white24)),
+              child: _breadcrumb(onDark: true),
+            ),
+          ),
+          const SizedBox(width: 10),
+          _diskPill(),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _sq(IconData i, VoidCallback? f, {bool on = false, String tip = ''}) => Tooltip(
+        message: tip,
+        child: Material(
+          color: on ? context.soft : context.panel,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: on ? context.accent : context.line)),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: f,
+            child: SizedBox(height: 42, width: double.infinity, child: Icon(i, size: 21, color: f == null ? context.muted.withAlpha(110) : (on ? context.accent : null))),
+          ),
+        ),
+      );
+
+  Widget _navRow() {
+    Widget w(Widget c) => Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: c));
+    return Row(children: [
+      w(_sq(Icons.arrow_back, _back.isEmpty ? null : _goBack, tip: 'Back')),
+      w(_sq(Icons.arrow_forward, _fwd.isEmpty ? null : _goFwd, tip: 'Forward')),
+      w(_sq(Icons.arrow_upward, cwd == '.' ? null : () => _open(parentOf(cwd)), tip: 'Up')),
+      w(_sq(Icons.refresh, _refresh, tip: 'Refresh')),
+      w(_sq(_hidden ? Icons.visibility : Icons.visibility_off, () {
+        setState(() => _hidden = !_hidden);
+        _refresh();
+      }, on: _hidden, tip: 'Hidden files')),
+    ]);
+  }
+
+  Widget _pillBtn(String label, IconData icon, VoidCallback onTap) => Material(
+        color: context.panel,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: context.line)),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: SizedBox(
+            height: 48,
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(icon, size: 20, color: context.accent),
+              const SizedBox(width: 6),
+              Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: context.accent))),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _newButton() => PopupMenuButton<String>(
+        onSelected: (v) {
+          if (v == 'folder') _mkdir();
+          if (v == 'file') _mkfile();
+          if (v == 'structure') _structure();
+        },
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'folder', child: Text('New folder')),
+          PopupMenuItem(value: 'file', child: Text('New file')),
+          PopupMenuItem(value: 'structure', child: Text('Create structure')),
+        ],
+        child: Container(
+          height: 48,
+          decoration: BoxDecoration(gradient: kBrandGradient, borderRadius: BorderRadius.circular(16), boxShadow: [BoxShadow(color: const Color(0xFF6D28D9).withAlpha(80), blurRadius: 12, offset: const Offset(0, 5))]),
+          child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(Icons.add, color: Colors.white, size: 22),
+            SizedBox(width: 4),
+            Text('New', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14.5)),
+            Icon(Icons.keyboard_arrow_down, color: Colors.white, size: 20),
+          ]),
+        ),
+      );
+
   Widget _row(FileEntry e) {
     final selected = _sel.contains(e.path);
-    return ListTile(
-      selected: selected,
-      selectedTileColor: context.soft,
-      dense: _density == 0,
-      visualDensity: _density == 0 ? VisualDensity.compact : VisualDensity.standard,
-      leading: FileBadge(e, size: const [30.0, 40.0, 54.0][_density], locked: e.isDir && FolderLocks.I.isLocked(e.path)),
-      title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: const [13.0, 15.0, 17.0][_density])),
-      subtitle: Text(e.isDir ? fmtDate(e.mtime) : '${fmtBytes(e.size)}  -  ${fmtDate(e.mtime)}', style: TextStyle(fontSize: const [11.0, 13.0, 14.0][_density])),
-      trailing: _sel.isNotEmpty
-          ? Checkbox(value: selected, onChanged: (_) => _toggle(e))
-          : IconButton(icon: const Icon(Icons.more_vert), onPressed: () => _showActions(e)),
-      onTap: () => _openEntry(e),
-      onLongPress: () => _toggle(e),
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      decoration: BoxDecoration(
+        color: selected ? context.soft : context.panel,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: selected ? context.accent : context.line, width: selected ? 1.6 : 1),
+      ),
+      child: ListTile(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        dense: _density == 0,
+        visualDensity: _density == 0 ? VisualDensity.compact : VisualDensity.standard,
+        leading: FileBadge(e, size: const [30.0, 40.0, 54.0][_density], locked: e.isDir && FolderLocks.I.isLocked(e.path)),
+        title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: const [12.5, 14.0, 16.0][_density])),
+        subtitle: Text(e.isDir ? fmtDate(e.mtime) : '${fmtBytes(e.size)}  -  ${fmtDate(e.mtime)}', style: TextStyle(fontSize: const [10.5, 12.0, 13.0][_density])),
+        trailing: _sel.isNotEmpty
+            ? Checkbox(value: selected, onChanged: (_) => _toggle(e))
+            : IconButton(icon: const Icon(Icons.more_vert), onPressed: () => _showActions(e)),
+        onTap: () => _openEntry(e),
+        onLongPress: () => _toggle(e),
+      ),
     );
   }
 
@@ -1521,9 +1659,9 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         margin: const EdgeInsets.all(4),
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: selected ? context.soft : context.cardBg,
-          borderRadius: BorderRadius.circular(12),
-          border: selected ? Border.all(color: kPurple, width: 2) : null,
+          color: selected ? context.soft : context.panel,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: selected ? context.accent : context.line, width: selected ? 2 : 1),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -1569,11 +1707,11 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
                   itemCount: v.length,
                   itemBuilder: (_, i) => _cell(v[i]),
                 )
-              : ListView.separated(
+              : ListView.builder(
                   controller: _scroll,
                   physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.only(top: 2, bottom: 12),
                   itemCount: v.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
                   itemBuilder: (_, i) => _row(v[i]),
                 ),
     );
@@ -1584,35 +1722,58 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     super.build(context);
     final trash = isTrashPath(cwd);
     final clip = _clip;
+    final selecting = _sel.isNotEmpty;
     return Scaffold(
-      appBar: _appBar(),
+      key: _sk,
+      backgroundColor: context.bg,
+      drawer: FileTreeDrawer(cwd: cwd, stats: _stats, hidden: _hidden, onOpen: _open),
+      appBar: selecting ? _appBar() : null,
       body: Column(
         children: [
-          Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: _breadcrumb()),
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: _toolbar()),
-          if (_refreshing) const LinearProgressIndicator(minHeight: 2),
+          if (!selecting) _header() else Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: _breadcrumb()),
+          Padding(padding: const EdgeInsets.fromLTRB(9, 10, 9, 0), child: _navRow()),
+          if (_refreshing) const Padding(padding: EdgeInsets.only(top: 6), child: LinearProgressIndicator(minHeight: 2)),
           if (!trash)
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
               child: Row(
                 children: [
-                  _actionBtn('New Folder', Icons.add, _mkdir, filled: true),
+                  Expanded(flex: 4, child: _newButton()),
                   const SizedBox(width: 8),
-                  _actionBtn('Upload', Icons.upload, _upload),
+                  Expanded(flex: 4, child: _pillBtn('Upload', Icons.cloud_upload_outlined, _upload)),
                   const SizedBox(width: 8),
-                  _actionBtn('Select', Icons.check_circle_outline, () => setState(() {
-                        if (_sel.isEmpty && _all.isNotEmpty) _sel.add(_view.first.path);
-                      })),
+                  Expanded(
+                    flex: 4,
+                    child: _pillBtn('Select', Icons.check_circle_outline, () => setState(() {
+                          if (_sel.isEmpty && _all.isNotEmpty) _sel.add(_view.first.path);
+                        })),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 48,
+                    child: Material(
+                      color: _grid ? context.soft : context.panel,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: _grid ? context.accent : context.line)),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () {
+                          setState(() => _grid = !_grid);
+                          Prefs.saveGridView(_grid);
+                        },
+                        child: SizedBox(height: 48, child: Icon(_grid ? Icons.view_list : Icons.grid_view, color: context.accent)),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             )
           else
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
               child: SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+                  style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700, minimumSize: const Size.fromHeight(48)),
                   onPressed: _emptyTrash,
                   icon: const Icon(Icons.delete_forever),
                   label: const Text('Empty trash'),
@@ -1620,15 +1781,21 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
               ),
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-            child: TextField(
-              controller: _searchCtl,
-              textInputAction: TextInputAction.search,
-              onSubmitted: (q) => _openSearch(q.trim()),
-              decoration: const InputDecoration(hintText: 'Search files and folders...', prefixIcon: Icon(Icons.search)),
-            ),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _searchCtl,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (q) => _openSearch(q.trim()),
+                  decoration: const InputDecoration(hintText: 'Search files and folders...', prefixIcon: Icon(Icons.search)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              SizedBox(width: 48, height: 48, child: _sq(Icons.filter_alt_outlined, _sortSheet, tip: 'Sort')),
+            ]),
           ),
-          _quotaBar(),
+          if (selecting) _quotaBar(),
           const UploadPanel(),
           if (clip != null)
             Material(

@@ -47,7 +47,15 @@ class KFilesApp extends StatelessWidget {
         theme: buildTheme(Brightness.light),
         darkTheme: buildTheme(Brightness.dark),
         themeMode: mode,
-        builder: (context, child) => AppLockGate(child: child ?? const SizedBox.shrink()),
+        builder: (context, child) {
+          final mq = MediaQuery.of(context);
+          // The phone's text-size setting can only make the app smaller, never bigger, and everything is 7% smaller than before.
+          final system = (mq.textScaler.scale(100) / 100).clamp(0.8, 1.0).toDouble();
+          return MediaQuery(
+            data: mq.copyWith(textScaler: TextScaler.linear(system * 0.93)),
+            child: AppLockGate(child: child ?? const SizedBox.shrink()),
+          );
+        },
         home: const SplashScreen(),
       ),
     );

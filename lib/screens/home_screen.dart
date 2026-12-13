@@ -258,7 +258,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _title(IconData icon, String text, {Widget? trailing}) => Row(children: [
         Icon(icon, color: context.accent, size: 22),
         const SizedBox(width: 9),
-        Expanded(child: Text(text, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+        Expanded(child: Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
         if (trailing != null) trailing,
       ]);
 
@@ -281,9 +281,9 @@ class _HomeScreenState extends State<HomeScreen> {
         Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_user.isEmpty ? 'Welcome back' : 'Welcome back, $_user', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, height: 1.15)),
+              Text(_user.isEmpty ? 'Welcome back' : 'Welcome back, $_user', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800, height: 1.15)),
               const SizedBox(height: 6),
-              const Text('Manage your files, databases, domains and server from one place.', style: TextStyle(color: Color(0xFFE4DAFF), fontSize: 13.5, height: 1.35)),
+              const Text('Manage your files, databases, domains and server from one place.', style: TextStyle(color: Color(0xFFE4DAFF), fontSize: 12.5, height: 1.35)),
             ]),
           ),
           const SizedBox(width: 10),
@@ -322,7 +322,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(width: 9),
                 const Icon(Icons.access_time, color: Color(0xFFE4DAFF), size: 20),
                 const SizedBox(width: 5),
-                Text('${_p2(h12)}:${_p2(w.minute)} ${w.hour < 12 ? 'AM' : 'PM'}', style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800)),
+                Text('${_p2(h12)}:${_p2(w.minute)} ${w.hour < 12 ? 'AM' : 'PM'}', style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
               ]),
               const SizedBox(height: 12),
               Row(children: [
@@ -419,7 +419,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _tile(double w, IconData icon, List<Color> grad, String value, String label, String sub, VoidCallback onTap, {bool subGreen = false}) {
     return SizedBox(
       width: w,
-      height: 146,
+      height: 136,
       child: _panel(
         padding: const EdgeInsets.fromLTRB(12, 12, 8, 10),
         onTap: onTap,
@@ -435,13 +435,13 @@ class _HomeScreenState extends State<HomeScreen> {
             Icon(Icons.chevron_right, size: 20, color: context.muted),
           ]),
           const Spacer(),
-          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, height: 1.1))),
-          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 13, fontWeight: FontWeight.w600)),
+          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, height: 1.1))),
+          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 12, fontWeight: FontWeight.w600)),
           SizedBox(
             height: 30,
             child: Align(
               alignment: Alignment.topLeft,
-              child: Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: subGreen ? const Color(0xFF16A34A) : context.muted, fontSize: 11, height: 1.25, fontWeight: subGreen ? FontWeight.w700 : FontWeight.w500)),
+              child: Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: subGreen ? const Color(0xFF16A34A) : context.muted, fontSize: 10, height: 1.25, fontWeight: subGreen ? FontWeight.w700 : FontWeight.w500)),
             ),
           ),
         ]),
@@ -462,6 +462,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _tile(w, Icons.schedule, const [Color(0xFF22C55E), Color(0xFF15803D)], d == null ? dots : (d.cron != null ? _num(d.cron!) : '-'), 'Cron Jobs', d == null ? '' : (d.cron != null ? 'scheduled tasks' : 'cPanel not linked'), _openCron),
         _tile(w, Icons.cloud_upload, const [Color(0xFFFBBF24), Color(0xFFF59E0B)], d == null ? dots : (d.backups != null ? _num(d.backups!) : '-'), 'Backups',
             d == null || d.backups == null ? '' : (d.backupsLast > 0 ? 'Last: ${_day(d.backupsLast)}' : 'No backup yet'), () => widget.onOpenTab(3)),
+        _tile(w, Icons.pie_chart_rounded, const [Color(0xFFEC4899), Color(0xFFBE185D)], d == null ? dots : (d.diskLimit > 0 ? '${(d.diskUsed / d.diskLimit * 100).round()}%' : '-'), 'Disk Used',
+            d == null || d.diskLimit <= 0 ? '' : '${_sz(d.diskUsed)} / ${_sz(d.diskLimit)}', widget.onOpenFiles),
       ]);
     });
   }
@@ -493,7 +495,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Stack(alignment: Alignment.center, children: [
               CustomPaint(size: const Size(124, 124), painter: _DonutPainter([for (final s in segs) (s.$2 / tot, s.$3)], context.soft)),
               Column(mainAxisSize: MainAxisSize.min, children: [
-                Text('${(used / d.diskLimit * 100).round()}%', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, height: 1.1)),
+                Text('${(used / d.diskLimit * 100).round()}%', style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, height: 1.1)),
                 Text('Used', style: TextStyle(color: context.muted, fontSize: 13)),
               ]),
             ]),
@@ -635,7 +637,7 @@ class _HomeScreenState extends State<HomeScreen> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(label, style: TextStyle(color: context.muted, fontSize: 12.5)),
-                FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, height: 1.1))),
+                FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, height: 1.1))),
               ]),
             ),
           ]),
@@ -828,11 +830,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     const gap = SizedBox(height: 12);
-    final mq = MediaQuery.of(context);
-    return MediaQuery(
-      data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: 1.05)),
-      child: _scaffold(gap),
-    );
+    return _scaffold(gap);
   }
 
   Widget _scaffold(Widget gap) {
