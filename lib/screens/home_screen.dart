@@ -281,24 +281,24 @@ class _HomeScreenState extends State<HomeScreen> {
         Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_user.isEmpty ? 'Welcome back' : 'Welcome back, $_user', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800)),
+              Text(_user.isEmpty ? 'Welcome back' : 'Welcome back, $_user', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, height: 1.15)),
               const SizedBox(height: 6),
-              const Text('Manage your files, databases, domains and server from one place.', style: TextStyle(color: Color(0xFFE4DAFF), fontSize: 14, height: 1.35)),
+              const Text('Manage your files, databases, domains and server from one place.', style: TextStyle(color: Color(0xFFE4DAFF), fontSize: 13.5, height: 1.35)),
             ]),
           ),
           const SizedBox(width: 10),
           SizedBox(
-            width: 84,
-            height: 76,
+            width: 66,
+            height: 62,
             child: Stack(clipBehavior: Clip.none, children: [
-              const Positioned(left: 0, top: 0, child: Icon(Icons.dns_rounded, size: 70, color: Color(0xFFD8CCFF))),
+              const Positioned(left: 0, top: 0, child: Icon(Icons.dns_rounded, size: 56, color: Color(0xFFD8CCFF))),
               Positioned(
                 right: -2,
                 bottom: 0,
                 child: Container(
-                  padding: const EdgeInsets.all(9),
+                  padding: const EdgeInsets.all(7),
                   decoration: const BoxDecoration(gradient: kBrandGradient, shape: BoxShape.circle),
-                  child: const Icon(Icons.cloud, color: Colors.white, size: 22),
+                  child: const Icon(Icons.cloud, color: Colors.white, size: 18),
                 ),
               ),
             ]),
@@ -315,14 +315,14 @@ class _HomeScreenState extends State<HomeScreen> {
             final off = _failed && d == null;
             return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                const Icon(Icons.calendar_today_outlined, color: Color(0xFFE4DAFF), size: 19),
-                const SizedBox(width: 8),
-                Expanded(child: Text('${_wd[w.weekday - 1]}, ${_p2(w.day)} ${_mon[w.month - 1]} ${w.year}', style: const TextStyle(color: Colors.white, fontSize: 14.5))),
-                Container(width: 1, height: 26, color: Colors.white24),
-                const SizedBox(width: 10),
-                const Icon(Icons.access_time, color: Color(0xFFE4DAFF), size: 22),
-                const SizedBox(width: 6),
-                Text('${_p2(h12)}:${_p2(w.minute)} ${w.hour < 12 ? 'AM' : 'PM'}', style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800)),
+                const Icon(Icons.calendar_today_outlined, color: Color(0xFFE4DAFF), size: 18),
+                const SizedBox(width: 7),
+                Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('${_wd[w.weekday - 1]}, ${_p2(w.day)} ${_mon[w.month - 1]} ${w.year}', style: const TextStyle(color: Colors.white, fontSize: 14)))),
+                Container(width: 1, height: 24, color: Colors.white24),
+                const SizedBox(width: 9),
+                const Icon(Icons.access_time, color: Color(0xFFE4DAFF), size: 20),
+                const SizedBox(width: 5),
+                Text('${_p2(h12)}:${_p2(w.minute)} ${w.hour < 12 ? 'AM' : 'PM'}', style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800)),
               ]),
               const SizedBox(height: 12),
               Row(children: [
@@ -355,19 +355,19 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       child: Column(children: [
         Row(children: [
-          Builder(builder: (ctx) => IconButton(icon: const Icon(Icons.menu, color: Colors.white, size: 28), onPressed: () => Scaffold.of(ctx).openDrawer())),
-          const BrandIcon(Icons.dns_rounded, size: 46),
-          const SizedBox(width: 12),
+          Builder(builder: (ctx) => IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.menu, color: Colors.white, size: 27), onPressed: () => Scaffold.of(ctx).openDrawer())),
+          const BrandIcon(Icons.dns_rounded, size: 40),
+          const SizedBox(width: 10),
           const Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Kainuwa Panel', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800)),
-              Text('Hosting Control Panel', style: TextStyle(color: Color(0xFFE4DAFF), fontSize: 13)),
+              FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('Kainuwa Panel', maxLines: 1, style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800))),
+              FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('Hosting Control Panel', maxLines: 1, style: TextStyle(color: Color(0xFFE4DAFF), fontSize: 12.5))),
             ]),
           ),
           const ThemeToggleButton(color: Colors.white),
           Stack(children: [
-            IconButton(icon: const Icon(Icons.notifications_none, color: Colors.white, size: 28), onPressed: _bell),
-            if (alerts.isNotEmpty) Positioned(right: 10, top: 10, child: Container(width: 11, height: 11, decoration: BoxDecoration(color: const Color(0xFFFF4D6D), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.5)))),
+            IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.notifications_none, color: Colors.white, size: 27), onPressed: _bell),
+            if (alerts.isNotEmpty) Positioned(right: 8, top: 8, child: Container(width: 11, height: 11, decoration: BoxDecoration(color: const Color(0xFFFF4D6D), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.5)))),
           ]),
         ]),
         const SizedBox(height: 10),
@@ -415,29 +415,35 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ---------- stat tiles ----------
+  // ---------- stat tiles: five cards, all exactly the same size ----------
   Widget _tile(double w, IconData icon, List<Color> grad, String value, String label, String sub, VoidCallback onTap, {bool subGreen = false}) {
     return SizedBox(
       width: w,
+      height: 146,
       child: _panel(
-        padding: const EdgeInsets.fromLTRB(10, 12, 6, 12),
+        padding: const EdgeInsets.fromLTRB(12, 12, 8, 10),
         onTap: onTap,
-        child: Row(children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(gradient: LinearGradient(colors: grad, begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(14)),
-            child: Icon(icon, color: Colors.white, size: 22),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(gradient: LinearGradient(colors: grad, begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(13)),
+              child: Icon(icon, color: Colors.white, size: 21),
+            ),
+            const Spacer(),
+            Icon(Icons.chevron_right, size: 20, color: context.muted),
+          ]),
+          const Spacer(),
+          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, height: 1.1))),
+          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 13, fontWeight: FontWeight.w600)),
+          SizedBox(
+            height: 30,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: subGreen ? const Color(0xFF16A34A) : context.muted, fontSize: 11, height: 1.25, fontWeight: subGreen ? FontWeight.w700 : FontWeight.w500)),
+            ),
           ),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, height: 1.1))),
-              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 12.5)),
-              if (sub.isNotEmpty) Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: subGreen ? const Color(0xFF16A34A) : context.muted, fontSize: 11.5, fontWeight: subGreen ? FontWeight.w700 : FontWeight.w500)),
-            ]),
-          ),
-          Icon(Icons.chevron_right, size: 17, color: context.muted),
         ]),
       ),
     );
@@ -447,15 +453,14 @@ class _HomeScreenState extends State<HomeScreen> {
     final d = _d;
     const dots = '...';
     return LayoutBuilder(builder: (context, c) {
-      final w3 = (c.maxWidth - 16) / 3;
-      final w2 = (c.maxWidth - 8) / 2;
-      return Wrap(spacing: 8, runSpacing: 8, children: [
-        _tile(w3, Icons.folder_outlined, const [Color(0xFF8B5CF6), Color(0xFF6D28D9)], d == null ? dots : (d.hasFiles ? _num(d.filesTotal) : '-'), 'Files',
+      final w = (c.maxWidth - 16) / 3;
+      return Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
+        _tile(w, Icons.folder_outlined, const [Color(0xFF8B5CF6), Color(0xFF6D28D9)], d == null ? dots : (d.hasFiles ? _num(d.filesTotal) : '-'), 'Files',
             d != null && d.hasFiles ? '+${_num(d.filesNew30)} this month${d.filesPartial ? ' (partial)' : ''}' : '', widget.onOpenFiles, subGreen: true),
-        _tile(w3, Icons.storage, const [Color(0xFF3B82F6), Color(0xFF1D4ED8)], d == null ? dots : (d.dbOk ? _num(d.dbCount) : '-'), 'Databases', d == null ? '' : (d.dbOk ? '${_sz(d.dbBytes)} total' : 'Not connected'), _openDb),
-        _tile(w3, Icons.language, const [Color(0xFF8B5CF6), Color(0xFF7C3AED)], d == null ? dots : (d.domains != null ? _num(d.domains!) : '-'), 'Domains', d == null ? '' : (d.domains != null ? d.domainsMain : 'cPanel not linked'), _openDomains),
-        _tile(w2, Icons.schedule, const [Color(0xFF22C55E), Color(0xFF15803D)], d == null ? dots : (d.cron != null ? _num(d.cron!) : '-'), 'Cron Jobs', d == null ? '' : (d.cron != null ? 'scheduled tasks' : 'cPanel not linked'), _openCron),
-        _tile(w2, Icons.cloud_upload, const [Color(0xFFFBBF24), Color(0xFFF59E0B)], d == null ? dots : (d.backups != null ? _num(d.backups!) : '-'), 'Backups',
+        _tile(w, Icons.storage, const [Color(0xFF3B82F6), Color(0xFF1D4ED8)], d == null ? dots : (d.dbOk ? _num(d.dbCount) : '-'), 'Databases', d == null ? '' : (d.dbOk ? '${_sz(d.dbBytes)} total' : 'Not connected'), _openDb),
+        _tile(w, Icons.language, const [Color(0xFF8B5CF6), Color(0xFF7C3AED)], d == null ? dots : (d.domains != null ? _num(d.domains!) : '-'), 'Domains', d == null ? '' : (d.domains != null ? d.domainsMain : 'cPanel not linked'), _openDomains),
+        _tile(w, Icons.schedule, const [Color(0xFF22C55E), Color(0xFF15803D)], d == null ? dots : (d.cron != null ? _num(d.cron!) : '-'), 'Cron Jobs', d == null ? '' : (d.cron != null ? 'scheduled tasks' : 'cPanel not linked'), _openCron),
+        _tile(w, Icons.cloud_upload, const [Color(0xFFFBBF24), Color(0xFFF59E0B)], d == null ? dots : (d.backups != null ? _num(d.backups!) : '-'), 'Backups',
             d == null || d.backups == null ? '' : (d.backupsLast > 0 ? 'Last: ${_day(d.backupsLast)}' : 'No backup yet'), () => widget.onOpenTab(3)),
       ]);
     });
@@ -823,6 +828,14 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     const gap = SizedBox(height: 12);
+    final mq = MediaQuery.of(context);
+    return MediaQuery(
+      data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: 1.05)),
+      child: _scaffold(gap),
+    );
+  }
+
+  Widget _scaffold(Widget gap) {
     return Scaffold(
       backgroundColor: context.bg,
       drawer: _drawer(),
