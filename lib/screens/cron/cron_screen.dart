@@ -5,6 +5,7 @@ import '../../core/api.dart';
 import '../../core/cron_api.dart';
 import '../../core/cron_logic.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../db/db_widgets.dart';
 import 'cron_editor_screen.dart';
@@ -214,69 +215,87 @@ class _CronScreenState extends State<CronScreen> {
   }
 
   Widget _linkCard() => ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(24),
         children: [
-          const SizedBox(height: 20),
-          const Icon(Icons.schedule, size: 56, color: Color(0xFFF97316)),
-          const SizedBox(height: 12),
-          const Text('Link your cPanel account', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
+          const SizedBox(height: 24),
+          const Center(child: BrandIcon(Icons.event_repeat, size: 84)),
+          const SizedBox(height: 18),
+          const Text('Link your cPanel account', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
           Text(
             'Cron jobs live in cPanel. Link it once and you can see every job and add or change them safely.\n\n1. In cPanel open Security, then Manage API Tokens, and create a token.\n2. Enter your username and the token here.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: context.muted),
+            style: TextStyle(color: context.muted, height: 1.4),
           ),
-          const SizedBox(height: 20),
-          FilledButton.icon(onPressed: _link, icon: const Icon(Icons.link), label: const Text('Link cPanel')),
+          const SizedBox(height: 24),
+          GradientButton(label: 'Link cPanel', icon: Icons.link, onPressed: _link),
         ],
       );
+
+  String _titleOf(CronCmd o) {
+    String pretty(String s) => s.split(RegExp(r'[_\-\s]+')).where((w) => w.isNotEmpty).map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');
+    if (o.type == 'php') {
+      final f = o.file.split('/').last;
+      final i = f.lastIndexOf('.');
+      return pretty(i > 0 ? f.substring(0, i) : f);
+    }
+    if (o.type == 'url') {
+      final h = RegExp(r'^https?://([^/?#]+)', caseSensitive: false).firstMatch(o.url)?.group(1) ?? o.url;
+      return 'Open $h';
+    }
+    final first = o.custom.trim().split(RegExp(r'\s+')).first;
+    return first.isEmpty ? 'Command' : pretty(first.split('/').last);
+  }
+
+  String _rel(DateTime ts) {
+    final diff = ((ts.millisecondsSinceEpoch - DateTime.now().millisecondsSinceEpoch) / 60000).round();
+    if (diff < 60) return 'in ${diff < 1 ? 1 : diff} min';
+    if (diff < 1440) return 'in ${diff ~/ 60}h ${pad2(diff % 60)}m';
+    return 'in ${diff ~/ 1440} day${diff ~/ 1440 == 1 ? '' : 's'}';
+  }
 
   Widget _jobCard(CronJob j) {
     final d = _d!;
     final p = prettyCommand(j.command, d.home);
     final o = parseCommand(j.command);
     final site = _siteOf(j);
-    final next = nextRuns(CronSchedule(j.minute, j.hour, j.day, j.month, j.weekday), 1, d.offset);
+    final sched = CronSchedule(j.minute, j.hour, j.day, j.month, j.weekday);
+    final next = nextRuns(sched, 1, d.offset);
     final ver = RegExp(r'PHP (\d+\.\d+)').firstMatch(p.note);
-    final cmdText = o.type == 'php' ? 'php ${o.file}${o.args.isNotEmpty ? ' ${o.args}' : ''}' : (o.type == 'url' ? '${o.tool} ${o.url}' : o.custom);
     final selected = _sel.contains(j.key);
-    return Card(
-      elevation: 0,
-      color: context.cardBg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+    final sub = o.type == 'php' ? '${site?.domain ?? ''}${site != null ? ' / ' : ''}${relPath(o.file, d.home)}' : (o.type == 'url' ? o.url : o.custom);
+    final tag = o.type == 'php' ? (ver != null ? 'PHP ${ver.group(1)}' : 'PHP') : (o.type == 'url' ? 'URL' : 'Command');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Panel(
+        padding: const EdgeInsets.fromLTRB(14, 14, 6, 12),
         onTap: _selMode ? () => setState(() => selected ? _sel.remove(j.key) : _sel.add(j.key)) : () => _edit(j),
-        onLongPress: _selMode ? null : () => setState(() {
-              _selMode = true;
-              _sel.add(j.key);
-            }),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (_selMode) Padding(padding: const EdgeInsets.only(right: 8, top: 2), child: Icon(selected ? Icons.check_box : Icons.check_box_outline_blank, color: context.accent)),
+        color: selected ? context.soft : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (_selMode) Padding(padding: const EdgeInsets.only(right: 10, top: 10), child: Icon(selected ? Icons.check_box : Icons.check_box_outline_blank, color: context.accent)),
+              if (o.type == 'php') const PhpBadge() else BrandIcon(o.type == 'url' ? Icons.link : Icons.terminal, size: 46),
+              const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(j.schedule, style: const TextStyle(fontFamily: 'JetBrainsMono', fontWeight: FontWeight.w700, fontSize: 14)),
-                    Text(describeSchedule(CronSchedule(j.minute, j.hour, j.day, j.month, j.weekday)), style: TextStyle(color: context.muted, fontSize: 12.5)),
-                    const SizedBox(height: 8),
-                    Text(cmdText, maxLines: 4, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12)),
-                    if (next.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Next: ${whenText(next.first, d.offset)}', style: TextStyle(color: context.muted, fontSize: 12))),
-                    const SizedBox(height: 6),
-                    Wrap(spacing: 6, runSpacing: 4, children: [
-                      _pill(p.label),
-                      if (site != null) _pill(site.domain),
-                      _pill(ver != null ? 'PHP ${ver.group(1)}' : 'System'),
-                    ]),
-                  ],
-                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Flexible(child: Text(_titleOf(o), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                      decoration: BoxDecoration(color: const Color(0x2622C55E), borderRadius: BorderRadius.circular(99)),
+                      child: Text(tag, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF16A34A))),
+                    ),
+                  ]),
+                  const SizedBox(height: 3),
+                  Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 12.5)),
+                ]),
               ),
               if (!_selMode)
                 PopupMenuButton<String>(
+                  icon: Icon(Icons.more_vert, color: context.muted),
                   onSelected: (v) {
                     if (v == 'edit') _edit(j);
                     if (v == 'dup') _edit(j, dup: true);
@@ -293,18 +312,113 @@ class _CronScreenState extends State<CronScreen> {
                     PopupMenuItem(value: 'del', child: Text('Delete')),
                   ],
                 ),
-            ],
-          ),
+            ]),
+            const SizedBox(height: 10),
+            Divider(height: 1, color: context.line),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Row(children: [
+                Icon(Icons.calendar_month_outlined, size: 19, color: context.muted),
+                const SizedBox(width: 8),
+                Expanded(child: Text(describeSchedule(sched), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5))),
+                Text('Next run', style: TextStyle(color: context.muted, fontSize: 12)),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                  decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(99)),
+                  child: Text(next.isEmpty ? 'never' : _rel(next.first), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: context.accent)),
+                ),
+              ]),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _pill(String t) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(10)),
-        child: Text(t, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+  Widget _statTile(IconData icon, Color color, String value, String label) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+          decoration: BoxDecoration(color: context.panel, borderRadius: BorderRadius.circular(20), border: Border.all(color: context.line)),
+          child: Column(children: [
+            Icon(icon, color: color, size: 26),
+            const SizedBox(height: 6),
+            Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 12)),
+          ]),
+        ),
       );
+
+  Future<void> _menuSheet() async {
+    final d = _d;
+    if (d == null) return;
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: context.panel,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final r in const [
+            ('detect', Icons.search, 'Find scripts to schedule'),
+            ('sites', Icons.layers_outlined, 'Websites and PHP versions'),
+            ('ie', Icons.swap_horiz, 'Import / export'),
+            ('email', Icons.mail_outline, 'Cron e-mail'),
+            ('select', Icons.check_box_outlined, 'Select jobs'),
+            ('help', Icons.help_outline, 'Cron format help'),
+          ])
+            ListTile(leading: Icon(r.$2, color: context.accent), title: Text(r.$3, style: const TextStyle(fontWeight: FontWeight.w600)), onTap: () => Navigator.pop(ctx, r.$1)),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (v == null || !mounted) return;
+    if (v == 'detect') {
+      final r = await Navigator.push<String>(context, MaterialPageRoute<String>(builder: (_) => const CronDetectScreen()));
+      if (r != null && mounted) _edit(null, file: r);
+    }
+    if (v == 'sites') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CronSitesScreen(sites: d.sites, note: d.sitesNote)));
+    if (v == 'ie') _importExport();
+    if (v == 'email') _email();
+    if (v == 'help') _help();
+    if (v == 'select') setState(() => _selMode = true);
+  }
+
+  Widget _header(bool linked) {
+    return HeroHeader(
+      child: _selMode
+          ? Row(children: [
+              IconButton(icon: const Icon(Icons.close, color: Colors.white), onPressed: () => setState(() {
+                    _selMode = false;
+                    _sel.clear();
+                  })),
+              Expanded(child: Text('${_sel.length} selected', style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800))),
+              IconButton(
+                tooltip: 'Select all',
+                icon: const Icon(Icons.select_all, color: Colors.white),
+                onPressed: () => setState(() {
+                  _sel
+                    ..clear()
+                    ..addAll([for (final j in _d?.jobs ?? const <CronJob>[]) j.key]);
+                }),
+              ),
+            ])
+          : Row(children: [
+              if (Navigator.of(context).canPop()) IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.maybePop(context)) else const SizedBox(width: 10),
+              const BrandIcon(Icons.event_repeat, size: 46),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Cron Jobs', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+                  Text('Automate your PHP scripts', style: TextStyle(color: Color(0xFFD8CCFF), fontSize: 13)),
+                ]),
+              ),
+              const ThemeToggleButton(color: Colors.white),
+              IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh, color: Colors.white), onPressed: _load),
+              if (linked) IconButton(tooltip: 'More', icon: const Icon(Icons.more_vert, color: Colors.white), onPressed: _menuSheet),
+            ]),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -324,39 +438,56 @@ class _CronScreenState extends State<CronScreen> {
               (q.isEmpty || '${j.command} ${describeSchedule(CronSchedule(j.minute, j.hour, j.day, j.month, j.weekday))} ${_siteOf(j)?.domain ?? ''}'.toLowerCase().contains(q)))
             j
       ];
+      DateTime? soonest;
+      final domains = <String>{};
+      for (final j in d.jobs) {
+        final r = nextRuns(CronSchedule(j.minute, j.hour, j.day, j.month, j.weekday), 1, d.offset);
+        if (r.isNotEmpty && (soonest == null || r.first.isBefore(soonest))) soonest = r.first;
+        final s = _siteOf(j);
+        if (s != null) domains.add(s.domain);
+      }
       final off = d.offset;
       final utc = 'UTC${off >= 0 ? '+' : '-'}${(off.abs() / 3600).toStringAsFixed(off % 3600 == 0 ? 0 : 1)}';
       body = RefreshIndicator(
         onRefresh: _load,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-              child: Text('${d.jobs.length} job(s)  -  account ${d.user}  -  server time ${d.tz} ($utc)', style: TextStyle(color: context.muted, fontSize: 12.5)),
-            ),
+            Row(children: [
+              _statTile(Icons.play_circle_fill, const Color(0xFF8B5CF6), '${d.jobs.length}', 'Total Jobs'),
+              const SizedBox(width: 10),
+              _statTile(Icons.language, const Color(0xFF22C55E), '${domains.length}', 'Websites'),
+              const SizedBox(width: 10),
+              _statTile(Icons.schedule, const Color(0xFFF59E0B), soonest == null ? '-' : _rel(soonest), 'Next run'),
+            ]),
+            const SizedBox(height: 14),
             Row(children: [
               Expanded(
                 child: TextField(
                   controller: _search,
                   onChanged: (v) => setState(() => _q = v),
-                  decoration: const InputDecoration(hintText: 'Search cron jobs...', prefixIcon: Icon(Icons.search), isDense: true),
+                  decoration: const InputDecoration(hintText: 'Search cron jobs...', prefixIcon: Icon(Icons.search)),
                 ),
               ),
-              if (d.sites.isNotEmpty)
-                IconButton(
-                  tooltip: 'Filter by website',
-                  icon: Icon(_site.isEmpty ? Icons.filter_list : Icons.filter_alt, color: _site.isEmpty ? null : context.accent),
-                  onPressed: () async {
-                    final r = await _pickSite(d);
-                    if (r != null) setState(() => _site = r);
-                  },
+              if (d.sites.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                Material(
+                  color: context.panel,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: context.line)),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () async {
+                      final r = await _pickSite(d);
+                      if (r != null) setState(() => _site = r);
+                    },
+                    child: SizedBox(width: 48, height: 48, child: Icon(_site.isEmpty ? Icons.filter_list : Icons.filter_alt, color: _site.isEmpty ? context.muted : context.accent)),
+                  ),
                 ),
+              ],
             ]),
-            if (_site.isNotEmpty)
-              Align(alignment: Alignment.centerLeft, child: Padding(padding: const EdgeInsets.only(top: 6), child: InputChip(label: Text(_site), onDeleted: () => setState(() => _site = '')))),
-            const SizedBox(height: 8),
-            if (d.jobs.isEmpty) const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('No cron jobs yet. Tap New job to add one.', textAlign: TextAlign.center))),
+            if (_site.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Align(alignment: Alignment.centerLeft, child: InputChip(label: Text(_site), onDeleted: () => setState(() => _site = '')))),
+            Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 10), child: Text('Account ${d.user}  -  server time ${d.tz} ($utc)', style: TextStyle(color: context.muted, fontSize: 12))),
+            if (d.jobs.isEmpty) const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('No cron jobs yet. Tap New Job to add one.', textAlign: TextAlign.center))),
             if (d.jobs.isNotEmpty && jobs.isEmpty) const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('No jobs match'))),
             for (final j in jobs) _jobCard(j),
           ],
@@ -365,13 +496,30 @@ class _CronScreenState extends State<CronScreen> {
     }
     final linked = d != null && d.linked && !_loading && _error == null;
     return Scaffold(
-      floatingActionButton: (_selMode || !linked) ? null : FloatingActionButton.extended(onPressed: () => _edit(null), icon: const Icon(Icons.add), label: const Text('New job')),
+      backgroundColor: context.bg,
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+      floatingActionButton: (_selMode || !linked)
+          ? null
+          : Container(
+              decoration: BoxDecoration(gradient: kBrandGradient, borderRadius: BorderRadius.circular(99), boxShadow: [BoxShadow(color: const Color(0xFF6D28D9).withAlpha(90), blurRadius: 16, offset: const Offset(0, 6))]),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(99),
+                  onTap: () => _edit(null),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 22, vertical: 15),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.add, color: Colors.white), SizedBox(width: 8), Text('New Job', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16))]),
+                  ),
+                ),
+              ),
+            ),
       bottomNavigationBar: _selMode
           ? SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                 child: FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
+                  style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600, minimumSize: const Size.fromHeight(50)),
                   onPressed: _sel.isEmpty ? null : _deleteSelected,
                   icon: const Icon(Icons.delete_outline),
                   label: Text('Delete ${_sel.length} selected'),
@@ -379,54 +527,7 @@ class _CronScreenState extends State<CronScreen> {
               ),
             )
           : null,
-      appBar: _selMode
-          ? AppBar(
-              leading: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() {
-                    _selMode = false;
-                    _sel.clear();
-                  })),
-              title: Text('${_sel.length} selected'),
-              actions: [
-                IconButton(
-                  tooltip: 'Select all',
-                  icon: const Icon(Icons.select_all),
-                  onPressed: () => setState(() {
-                    _sel
-                      ..clear()
-                      ..addAll([for (final j in d?.jobs ?? const <CronJob>[]) j.key]);
-                  }),
-                ),
-              ],
-            )
-          : AppBar(
-              title: const Text('Cron Jobs'),
-              actions: [
-                IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: _load),
-                if (linked)
-                  PopupMenuButton<String>(
-                    onSelected: (v) async {
-                      if (v == 'detect') {
-                        final r = await Navigator.push<String>(context, MaterialPageRoute<String>(builder: (_) => const CronDetectScreen()));
-                        if (r != null && mounted) _edit(null, file: r);
-                      }
-                      if (v == 'sites') Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CronSitesScreen(sites: d!.sites, note: d.sitesNote)));
-                      if (v == 'ie') _importExport();
-                      if (v == 'email') _email();
-                      if (v == 'help') _help();
-                      if (v == 'select') setState(() => _selMode = true);
-                    },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'detect', child: Text('Find scripts to schedule')),
-                      PopupMenuItem(value: 'sites', child: Text('Websites and PHP versions')),
-                      PopupMenuItem(value: 'ie', child: Text('Import / export')),
-                      PopupMenuItem(value: 'email', child: Text('Cron e-mail')),
-                      PopupMenuItem(value: 'select', child: Text('Select jobs')),
-                      PopupMenuItem(value: 'help', child: Text('Cron format help')),
-                    ],
-                  ),
-              ],
-            ),
-      body: body,
+      body: Column(children: [_header(linked), Expanded(child: body)]),
     );
   }
 

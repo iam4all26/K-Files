@@ -1,5 +1,6 @@
 import 'dart:convert';
 import '../core/workspace.dart';
+import '../ui/kit.dart';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -1311,6 +1312,7 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
     return AppBar(
       title: const Row(children: [Icon(Icons.folder, color: kYellow), SizedBox(width: 8), Text('KFiles', style: TextStyle(fontWeight: FontWeight.w600))]),
       actions: [
+        const ThemeToggleButton(color: Colors.white),
         IconButton(tooltip: 'Search', icon: const Icon(Icons.search), onPressed: () => _openSearch(_searchCtl.text.trim())),
         PopupMenuButton<String>(
           onSelected: (v) {

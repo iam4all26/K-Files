@@ -9,6 +9,7 @@ import '../core/models.dart';
 import '../core/storage.dart';
 import '../core/workspace.dart';
 import '../ui/dialogs.dart';
+import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'cron/cron_screen.dart';
 import 'db/database_manager_screen.dart';
@@ -287,6 +288,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const Text('Manage your files, databases, domains and server from one place.', style: TextStyle(color: Color(0xFFC3C8F0), fontSize: 13)),
               ]),
             ),
+            const ThemeToggleButton(color: Colors.white),
           ]),
           const SizedBox(height: 16),
           ValueListenableBuilder<int>(

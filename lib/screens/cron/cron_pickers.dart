@@ -4,6 +4,7 @@ import '../../core/api.dart';
 import '../../core/cron_api.dart';
 import '../../core/models.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../db/db_widgets.dart';
 
@@ -146,6 +147,7 @@ class CronDetectScreen extends StatefulWidget {
 class _CronDetectScreenState extends State<CronDetectScreen> {
   List<CronSuggestion>? _list;
   String? _error;
+  String _q = '';
 
   @override
   void initState() {
@@ -169,26 +171,63 @@ class _CronDetectScreenState extends State<CronDetectScreen> {
   @override
   Widget build(BuildContext context) {
     final l = _list;
+    final q = _q.trim().toLowerCase();
+    final shown = l == null ? <CronSuggestion>[] : [for (final s in l) if (q.isEmpty || '${s.rel} ${s.domain}'.toLowerCase().contains(q)) s];
     return Scaffold(
-      appBar: AppBar(title: const Text('Scripts found'), actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)]),
-      body: _error != null
-          ? ErrorPanel(message: _error!, onRetry: _load)
-          : l == null
-              ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [CircularProgressIndicator(), SizedBox(height: 12), Text('Looking through your account...')]))
-              : l.isEmpty
-                  ? const Center(child: Text('No cron-like scripts found'))
-                  : ListView(
-                      children: [
-                        const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 4), child: Text('PHP files that look like cron scripts. Tap one to use it.')),
-                        for (final s in l)
-                          ListTile(
-                            leading: Icon(Icons.code, color: s.cron ? kYellow : context.accent),
-                            title: Text(s.rel, style: const TextStyle(fontSize: 14)),
-                            subtitle: Text([if (s.domain.isNotEmpty) s.domain, if (s.php.isNotEmpty) s.php].join('  -  ')),
-                            onTap: () => Navigator.pop(context, s.path),
-                          ),
-                      ],
-                    ),
+      backgroundColor: context.bg,
+      body: Column(children: [
+        HeroHeader(
+          bottom: 18,
+          child: Row(children: [
+            IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.maybePop(context)),
+            const Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Scripts Found', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800)),
+                Text('PHP files that look like cron scripts', style: TextStyle(color: Color(0xFFD8CCFF), fontSize: 13)),
+              ]),
+            ),
+            const ThemeToggleButton(color: Colors.white),
+            IconButton(icon: const Icon(Icons.refresh, color: Colors.white), onPressed: _load),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+          child: TextField(onChanged: (v) => setState(() => _q = v), decoration: const InputDecoration(hintText: 'Search scripts...', prefixIcon: Icon(Icons.search))),
+        ),
+        Expanded(
+          child: _error != null
+              ? ErrorPanel(message: _error!, onRetry: _load)
+              : l == null
+                  ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [CircularProgressIndicator(), SizedBox(height: 12), Text('Looking through your account...')]))
+                  : shown.isEmpty
+                      ? const Center(child: Text('No cron-like scripts found'))
+                      : ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                          children: [
+                            for (final s in shown)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Panel(
+                                  onTap: () => Navigator.pop(context, s.path),
+                                  padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+                                  child: Row(children: [
+                                    const PhpBadge(size: 44),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                        Text(s.rel.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                                        Text([if (s.domain.isNotEmpty) s.domain, s.rel.contains('/') ? s.rel.substring(0, s.rel.lastIndexOf('/')) : ''].where((x) => x.isNotEmpty).join('  /  '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 12)),
+                                      ]),
+                                    ),
+                                    if (s.cron) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.bolt, color: kYellow, size: 20)),
+                                    Icon(Icons.chevron_right, color: context.muted),
+                                  ]),
+                                ),
+                              ),
+                          ],
+                        ),
+        ),
+      ]),
     );
   }
 }
