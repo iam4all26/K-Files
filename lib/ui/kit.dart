@@ -158,3 +158,91 @@ class HeroHeader extends StatelessWidget {
         child: child,
       );
 }
+
+/// Several rows inside one rounded panel, with hairlines between them.
+class RowGroup extends StatelessWidget {
+  final List<Widget> children;
+  const RowGroup({super.key, required this.children});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(color: context.panel, borderRadius: BorderRadius.circular(20), border: Border.all(color: context.line)),
+        child: Column(children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) Divider(height: 1, indent: 14, endIndent: 14, color: context.line),
+            children[i],
+          ],
+        ]),
+      );
+}
+
+/// Icon, title, optional small text and a switch, for settings lists.
+class SwitchRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  const SwitchRow({super.key, required this.icon, required this.title, this.subtitle, required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+        child: Row(children: [
+          Icon(icon, color: context.accent, size: 22),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                if (subtitle != null) Text(subtitle!, style: TextStyle(color: context.muted, fontSize: 11.5)),
+              ]),
+            ),
+          ),
+          Switch(value: value, onChanged: onChanged),
+        ]),
+      );
+}
+
+/// A box with a dashed rounded border (drop zones).
+class DashedBox extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  const DashedBox({super.key, required this.child, this.padding = const EdgeInsets.all(20)});
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        painter: _DashPainter(context.accent.withAlpha(150)),
+        child: Container(
+          width: double.infinity,
+          padding: padding,
+          decoration: BoxDecoration(color: context.soft2, borderRadius: BorderRadius.circular(22)),
+          child: child,
+        ),
+      );
+}
+
+class _DashPainter extends CustomPainter {
+  final Color color;
+  _DashPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()..addRRect(RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(22)));
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6;
+    for (final m in path.computeMetrics()) {
+      var d = 0.0;
+      while (d < m.length) {
+        canvas.drawPath(m.extractPath(d, d + 7), paint);
+        d += 12;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashPainter old) => old.color != color;
+}

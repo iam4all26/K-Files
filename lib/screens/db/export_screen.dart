@@ -5,6 +5,7 @@ import '../../core/db_api.dart';
 import '../../core/storage.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/download_actions.dart';
+import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import 'db_widgets.dart';
 import 'mask_review_screen.dart';
@@ -153,11 +154,38 @@ class _ExportScreenState extends State<ExportScreen> {
     }
   }
 
+  Widget _fmtTile(String f, IconData icon) {
+    final on = _format == f;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _format = f),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          height: 74,
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(
+            gradient: on ? kBrandGradient : null,
+            color: on ? null : context.panel,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: on ? Colors.transparent : context.line),
+            boxShadow: on ? [BoxShadow(color: const Color(0xFF6D28D9).withAlpha(80), blurRadius: 12, offset: const Offset(0, 4))] : null,
+          ),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(on ? Icons.check : icon, size: 24, color: on ? Colors.white : context.muted),
+            const SizedBox(height: 5),
+            Text(f.toUpperCase(), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: on ? Colors.white : null)),
+          ]),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isSql = _format == 'sql';
     return Scaffold(
-      appBar: AppBar(title: Text('Export: ${widget.db}', overflow: TextOverflow.ellipsis)),
+      backgroundColor: context.bg,
+      appBar: AppBar(title: Row(children: [const Icon(Icons.storage_rounded, size: 22), const SizedBox(width: 10), Expanded(child: Text('Export: ${widget.db}', overflow: TextOverflow.ellipsis))])),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
@@ -166,116 +194,122 @@ class _ExportScreenState extends State<ExportScreen> {
                   children: [
                     Expanded(
                       child: ListView(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
                         children: [
-                          const Text('Format', style: TextStyle(fontWeight: FontWeight.w600)),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 8,
-                            children: [
-                              for (final f in const ['sql', 'csv', 'json', 'txt'])
-                                ChoiceChip(label: Text(f.toUpperCase()), selected: _format == f, onSelected: (_) => setState(() => _format = f)),
-                            ],
-                          ),
-                          if (isSql) ...[
-                            SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: const Text('Include structure'), value: _structure, onChanged: (v) => setState(() => _structure = v)),
-                            SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: const Text('Include data'), value: _data, onChanged: (v) => setState(() => _data = v)),
-                            SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: const Text('Add DROP TABLE IF EXISTS'), value: _drop, onChanged: (v) => setState(() => _drop = v)),
-                            SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: const Text('Add CREATE DATABASE'), value: _createDb, onChanged: (v) => setState(() => _createDb = v)),
-                          ],
-                          if (isSql) ...[
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              dense: true,
-                              title: const Text('Include views, routines, triggers and events'),
-                              value: _routines,
-                              onChanged: (v) => setState(() => _routines = v),
-                            ),
-                            Row(children: [
-                              const Expanded(child: Text('Rows per INSERT statement')),
-                              DropdownButton<int>(
-                                value: _batch,
-                                underline: const SizedBox.shrink(),
-                                items: const [50, 100, 500, 1000].map((n) => DropdownMenuItem(value: n, child: Text('$n'))).toList(),
-                                onChanged: (v) => setState(() => _batch = v ?? 100),
+                          const Text('Export Format', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                          const SizedBox(height: 10),
+                          Row(children: [
+                            _fmtTile('sql', Icons.storage_outlined),
+                            _fmtTile('csv', Icons.table_chart_outlined),
+                            _fmtTile('json', Icons.data_object),
+                            _fmtTile('txt', Icons.description_outlined),
+                          ]),
+                          const SizedBox(height: 18),
+                          const Text('Options', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                          const SizedBox(height: 10),
+                          RowGroup(children: [
+                            if (isSql) ...[
+                              SwitchRow(icon: Icons.table_chart_outlined, title: 'Include structure', subtitle: 'Create table statements', value: _structure, onChanged: (v) => setState(() => _structure = v)),
+                              SwitchRow(icon: Icons.storage_outlined, title: 'Include data', subtitle: 'Export table data', value: _data, onChanged: (v) => setState(() => _data = v)),
+                              SwitchRow(icon: Icons.delete_sweep_outlined, title: 'Add DROP TABLE IF EXISTS', value: _drop, onChanged: (v) => setState(() => _drop = v)),
+                              SwitchRow(icon: Icons.add_box_outlined, title: 'Add CREATE DATABASE', value: _createDb, onChanged: (v) => setState(() => _createDb = v)),
+                              SwitchRow(icon: Icons.account_tree_outlined, title: 'Include views, routines, triggers and events', value: _routines, onChanged: (v) => setState(() => _routines = v)),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+                                child: Row(children: [
+                                  Icon(Icons.tag, color: context.accent, size: 22),
+                                  const SizedBox(width: 12),
+                                  const Expanded(child: Text('Rows per INSERT statement', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
+                                  DropdownButton<int>(
+                                    value: _batch,
+                                    underline: const SizedBox.shrink(),
+                                    items: const [50, 100, 500, 1000].map((n) => DropdownMenuItem(value: n, child: Text('$n'))).toList(),
+                                    onChanged: (v) => setState(() => _batch = v ?? 100),
+                                  ),
+                                ]),
                               ),
-                            ]),
-                          ],
-                          if (_format == 'txt')
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                                const Text('Text layout'),
-                                for (final s in const [['table', 'Table'], ['tsv', 'Tab separated']])
-                                  ChoiceChip(label: Text(s[1]), selected: _txtStyle == s[0], onSelected: (_) => setState(() => _txtStyle = s[0])),
-                              ]),
+                            ],
+                            if (_format == 'txt')
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                                child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                                  const Text('Text layout', style: TextStyle(fontWeight: FontWeight.w700)),
+                                  for (final s in const [['table', 'Table'], ['tsv', 'Tab separated']])
+                                    ChoiceChip(label: Text(s[1]), selected: _txtStyle == s[0], onSelected: (_) => setState(() => _txtStyle = s[0])),
+                                ]),
+                              ),
+                            SwitchRow(icon: Icons.folder_zip_outlined, title: 'Compress (gzip)', value: _gzip, onChanged: (v) => setState(() => _gzip = v)),
+                            SwitchRow(
+                              icon: Icons.visibility_off_outlined,
+                              title: 'Hide sensitive data',
+                              subtitle: _maskOn ? _maskSummary : 'Passwords, emails, phone numbers, tokens and similar data are replaced in the file',
+                              value: _maskOn,
+                              onChanged: (v) async {
+                                if (!v) {
+                                  setState(() {
+                                    _maskOn = false;
+                                    _mask = null;
+                                  });
+                                } else {
+                                  await _reviewMask();
+                                }
+                              },
                             ),
-                          SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: const Text('Compress (gzip)'), value: _gzip, onChanged: (v) => setState(() => _gzip = v)),
-                          const Divider(),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            secondary: Icon(Icons.visibility_off_outlined, color: context.accent),
-                            title: const Text('Hide sensitive data'),
-                            subtitle: Text(_maskOn ? _maskSummary : 'Passwords, emails, phone numbers, tokens and similar data are replaced in the file'),
-                            value: _maskOn,
-                            onChanged: (v) async {
-                              if (!v) {
-                                setState(() {
-                                  _maskOn = false;
-                                  _mask = null;
-                                });
-                              } else {
-                                await _reviewMask();
-                              }
-                            },
-                          ),
+                          ]),
                           if (_maskOn && _mask != null)
                             Align(
                               alignment: Alignment.centerLeft,
                               child: TextButton.icon(onPressed: _reviewMask, icon: const Icon(Icons.tune, size: 18), label: const Text('Review what is hidden')),
                             ),
-                          const Divider(),
-                          Row(children: [
-                            Expanded(child: Text('Tables (${_sel.length} of ${_tables.length})', style: const TextStyle(fontWeight: FontWeight.w600))),
-                            TextButton(
-                              onPressed: () => setState(() {
-                                if (_sel.length == _tables.length) {
-                                  _sel.clear();
-                                } else {
-                                  _sel.addAll(_tables);
-                                }
-                              }),
-                              child: Text(_sel.length == _tables.length ? 'Select none' : 'Select all'),
+                          const SizedBox(height: 14),
+                          Container(
+                            decoration: BoxDecoration(color: context.panel, borderRadius: BorderRadius.circular(20), border: Border.all(color: context.line)),
+                            child: Theme(
+                              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                              child: ExpansionTile(
+                                shape: const Border(),
+                                collapsedShape: const Border(),
+                                leading: Icon(Icons.table_rows_outlined, color: context.accent),
+                                title: Text('Tables (${_sel.length} of ${_tables.length})', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                children: [
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: TextButton(
+                                      onPressed: () => setState(() {
+                                        if (_sel.length == _tables.length) {
+                                          _sel.clear();
+                                        } else {
+                                          _sel.addAll(_tables);
+                                        }
+                                      }),
+                                      child: Text(_sel.length == _tables.length ? 'Select none' : 'Select all'),
+                                    ),
+                                  ),
+                                  for (final t in _tables)
+                                    CheckboxListTile(
+                                      dense: true,
+                                      controlAffinity: ListTileControlAffinity.leading,
+                                      title: Text(t),
+                                      value: _sel.contains(t),
+                                      onChanged: (v) => setState(() {
+                                        if (v == true) {
+                                          _sel.add(t);
+                                        } else {
+                                          _sel.remove(t);
+                                        }
+                                      }),
+                                    ),
+                                ],
+                              ),
                             ),
-                          ]),
-                          for (final t in _tables)
-                            CheckboxListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              controlAffinity: ListTileControlAffinity.leading,
-                              title: Text(t),
-                              value: _sel.contains(t),
-                              onChanged: (v) => setState(() {
-                                if (v == true) {
-                                  _sel.add(t);
-                                } else {
-                                  _sel.remove(t);
-                                }
-                              }),
-                            ),
+                          ),
                         ],
                       ),
                     ),
-                    SafeArea(
-                      top: false,
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: SizedBox(
-                          width: double.infinity,
-                          height: 48,
-                          child: FilledButton.icon(onPressed: _export, icon: const Icon(Icons.file_download_outlined), label: const Text('Export')),
-                        ),
-                      ),
+                    Container(
+                      padding: EdgeInsets.fromLTRB(14, 10, 14, MediaQuery.of(context).padding.bottom + 10),
+                      decoration: BoxDecoration(color: context.bg, border: Border(top: BorderSide(color: context.line))),
+                      child: GradientButton(label: 'Export', icon: Icons.file_download_outlined, onPressed: _export),
                     ),
                   ],
                 ),

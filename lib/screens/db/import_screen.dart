@@ -8,6 +8,7 @@ import '../../core/api.dart';
 import '../../core/db_api.dart';
 import '../../core/models.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 
 class ImportScreen extends StatefulWidget {
@@ -145,32 +146,46 @@ class _ImportScreenState extends State<ImportScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('Import: ${widget.db}', overflow: TextOverflow.ellipsis)),
+      backgroundColor: context.bg,
+      appBar: AppBar(title: Row(children: [const Icon(Icons.storage_rounded, size: 22), const SizedBox(width: 10), Expanded(child: Text('Import: ${widget.db}', overflow: TextOverflow.ellipsis))])),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Card(
-            elevation: 0,
-            color: context.cardBg,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            child: ListTile(
-              leading: Icon(Icons.description_outlined, color: context.accent),
-              title: Text((_path == null && _serverPath == null) ? 'No file chosen' : _name, style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text(_serverPath != null ? 'On the server: $_serverPath' : (_path == null ? 'SQL dump: .sql, .sql.gz or .zip' : fmtBytes(_size))),
-              trailing: TextButton(onPressed: _busy ? null : _pick, child: Text((_path == null && _serverPath == null) ? 'Choose' : 'Change')),
+          DashedBox(
+            child: Column(children: [
+              Icon(Icons.description_outlined, size: 54, color: context.accent),
+              const SizedBox(height: 10),
+              Text((_path == null && _serverPath == null) ? 'Choose SQL file' : _name, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+              const SizedBox(height: 4),
+              Text(_serverPath != null ? 'On the server: $_serverPath' : (_path == null ? 'Supported: .sql, .sql.gz or .zip' : fmtBytes(_size)), textAlign: TextAlign.center, style: TextStyle(color: context.muted, fontSize: 13)),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: 210,
+                child: GradientButton(label: (_path == null && _serverPath == null) ? 'Choose File' : 'Change File', icon: Icons.folder_open, onPressed: _busy ? null : _pick),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          Panel(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            onTap: _busy ? null : _pickServer,
+            child: Row(children: [
+              Icon(Icons.dns_outlined, color: context.accent),
+              const SizedBox(width: 12),
+              Expanded(child: Text('Use a file already on the server', style: TextStyle(fontWeight: FontWeight.w700, color: context.accent))),
+              Icon(Icons.chevron_right, color: context.accent),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          RowGroup(children: [
+            SwitchRow(
+              icon: Icons.warning_amber_rounded,
+              title: 'Continue when a statement fails',
+              subtitle: '(Off: stop at the first error)',
+              value: _continueOnError,
+              onChanged: _busy ? null : (v) => setState(() => _continueOnError = v),
             ),
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(onPressed: _busy ? null : _pickServer, icon: const Icon(Icons.dns_outlined, size: 18), label: const Text('Use a file already on the server')),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Continue when a statement fails'),
-            subtitle: const Text('Off: stop at the first error'),
-            value: _continueOnError,
-            onChanged: _busy ? null : (v) => setState(() => _continueOnError = v),
-          ),
+          ]),
           const SizedBox(height: 8),
           if (_busy)
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -188,10 +203,7 @@ class _ImportScreenState extends State<ImportScreen> {
               ),
             ])
           else
-            SizedBox(
-              height: 48,
-              child: FilledButton.icon(onPressed: (_path == null && _serverPath == null) ? null : _start, icon: const Icon(Icons.file_upload_outlined), label: const Text('Start import')),
-            ),
+            GradientButton(label: 'Start Import', icon: Icons.file_upload_outlined, onPressed: (_path == null && _serverPath == null) ? null : _start),
           if (_finished)
             Padding(
               padding: const EdgeInsets.only(top: 16),

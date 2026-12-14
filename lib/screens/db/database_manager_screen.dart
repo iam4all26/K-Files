@@ -7,6 +7,7 @@ import '../../core/models.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/theme.dart';
 import 'connection_dialogs.dart';
+import '../../ui/kit.dart';
 import 'cpanel_screen.dart';
 import 'db_objects_screen.dart';
 import 'db_search_screen.dart';
@@ -17,7 +18,7 @@ import 'import_screen.dart';
 import 'mysql_users_screen.dart';
 import 'process_list_screen.dart';
 import 'server_info_screen.dart';
-import 'structure_editor.dart';
+import 'create_database_screen.dart';
 import 'sql_editor_screen.dart';
 import 'tables_screen.dart';
 
@@ -40,6 +41,7 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
   bool _showSystem = false;
   bool _noConn = false;
   List<String> _cpMissing = [];
+  String _sort = 'name';
   bool _selMode = false;
   final Set<String> _sel = {};
   final TextEditingController _search = TextEditingController();
@@ -98,48 +100,29 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
   }
 
   Future<void> _create() => _guard(() async {
-        var colls = <String>[];
-        try {
-          final ch = await DbApi.charsets();
-          colls = [for (final x in (ch['collations'] as List? ?? const [])) '${(x as Map)['n']}'];
-        } catch (_) {}
-        if (!mounted) return;
-        final nameC = TextEditingController();
-        var coll = '';
-        final ok = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => StatefulBuilder(
-            builder: (ctx, set) => AlertDialog(
-              title: const Text('Create database'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(controller: nameC, autofocus: true, decoration: const InputDecoration(labelText: 'Database name')),
-                  const SizedBox(height: 12),
-                  PickField(
-                    label: 'Collation',
-                    value: coll.isEmpty ? 'Server default' : coll,
-                    onTap: () async {
-                      final r = await pickOne(ctx, 'Collation', [const MapEntry('', 'Server default'), for (final c in colls) MapEntry(c, c)], coll);
-                      if (r != null) set(() => coll = r);
-                    },
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Create')),
-              ],
-            ),
-          ),
-        );
-        final n = nameC.text.trim();
-        nameC.dispose();
-        if (ok != true || n.isEmpty) return;
-        final made = await DbApi.createDb(n, collation: coll);
+        final r = await Navigator.push<Map<String, String>>(context, MaterialPageRoute<Map<String, String>>(builder: (_) => const CreateDatabaseScreen()));
+        if (r == null || !mounted) return;
+        final n = r['name'] ?? '';
+        final made = await DbApi.createDb(n, collation: r['coll'] ?? '');
         if (mounted) toast(context, made == n ? 'Database created' : 'Database created as $made');
         await _load();
       });
+
+  Future<void> _sortSheet() async {
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: context.panel,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final o in const [('name', 'Name (A to Z)', Icons.sort_by_alpha), ('size', 'Size (largest first)', Icons.data_usage), ('tables', 'Tables (most first)', Icons.table_rows_outlined)])
+            ListTile(leading: Icon(o.$3, color: context.accent), title: Text(o.$2), trailing: _sort == o.$1 ? const Icon(Icons.check) : null, onTap: () => Navigator.pop(ctx, o.$1)),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (v != null && mounted) setState(() => _sort = v);
+  }
 
   void _endSelect() => setState(() {
         _selMode = false;
@@ -203,7 +186,12 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
       final name = '${d['name']}';
       if (!_showSystem && _systemDbs.contains(name.toLowerCase())) return false;
       return q.isEmpty || name.toLowerCase().contains(q);
-    }).toList();
+    }).toList()
+      ..sort((a, b) {
+        if (_sort == 'size') return DbApi.n(b['size']).compareTo(DbApi.n(a['size']));
+        if (_sort == 'tables') return DbApi.n(b['tables']).compareTo(DbApi.n(a['tables']));
+        return '${a['name']}'.toLowerCase().compareTo('${b['name']}'.toLowerCase());
+      });
     final info = _info;
     return Scaffold(
       bottomNavigationBar: _selMode
@@ -276,19 +264,22 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
-                      Card(
-                        elevation: 0,
-                        color: context.cardBg,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        child: ListTile(
-                          leading: const CircleAvatar(backgroundColor: Color(0xFF2E7D32), child: Icon(Icons.check, color: Colors.white)),
-                          onTap: () async {
-                            if (await showConnectionManager(context)) _load();
-                          },
-                          title: Text(DbApi.connName, style: const TextStyle(fontWeight: FontWeight.w600)),
-                          subtitle: Text('Connected (${info?['server'] ?? ''})'),
-                          trailing: const Icon(Icons.swap_horiz),
-                        ),
+                      Panel(
+                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                        onTap: () async {
+                          if (await showConnectionManager(context)) _load();
+                        },
+                        child: Row(children: [
+                          Container(width: 46, height: 46, decoration: const BoxDecoration(color: Color(0xFF16A34A), shape: BoxShape.circle), child: const Icon(Icons.check, color: Colors.white)),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(DbApi.connName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                              Text('Connected (${info?['server'] ?? ''})', style: TextStyle(color: context.muted, fontSize: 13)),
+                            ]),
+                          ),
+                          Icon(Icons.swap_horiz, color: context.accent),
+                        ]),
                       ),
                       if (_cpMissing.isNotEmpty) ...[
                         const SizedBox(height: 10),
@@ -313,29 +304,42 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
                       ],
                       const SizedBox(height: 10),
                       Row(children: [
-                        _stat(context, '${_dbs.where((d) => !_systemDbs.contains('${d['name']}'.toLowerCase())).length}', 'Databases'),
-                        _stat(context, '${info?['type'] ?? ''}', '${info?['version'] ?? ''}'.split('-').first),
-                        _stat(context, '${info?['charset'] ?? ''}', 'Charset'),
+                        _stat(context, Icons.storage_outlined, '${_dbs.where((d) => !_systemDbs.contains('${d['name']}'.toLowerCase())).length}', 'Databases'),
+                        const SizedBox(width: 8),
+                        _stat(context, Icons.dns_outlined, '${info?['type'] ?? ''}', '${info?['version'] ?? ''}'.split('-').first),
+                        const SizedBox(width: 8),
+                        _stat(context, Icons.text_fields, '${info?['charset'] ?? ''}', 'Charset'),
                       ]),
                       const SizedBox(height: 12),
                       Row(children: [
-                        Expanded(child: FilledButton.icon(onPressed: _create, icon: const Icon(Icons.add), label: const Text('Create Database'))),
-                        const SizedBox(width: 8),
+                        Expanded(flex: 6, child: GradientButton(label: 'Create Database', icon: Icons.add, onPressed: _create)),
+                        const SizedBox(width: 10),
                         Expanded(
+                          flex: 4,
                           child: OutlinedButton.icon(
                             onPressed: _load,
                             icon: const Icon(Icons.refresh),
                             label: const Text('Refresh'),
-                            style: OutlinedButton.styleFrom(foregroundColor: context.accent, side: BorderSide(color: context.accent), minimumSize: const Size.fromHeight(40)),
+                            style: OutlinedButton.styleFrom(foregroundColor: context.accent, side: BorderSide(color: context.accent, width: 1.4), minimumSize: const Size.fromHeight(54), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
                           ),
                         ),
                       ]),
                       const SizedBox(height: 12),
-                      TextField(
-                        controller: _search,
-                        onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(hintText: 'Search databases...', prefixIcon: Icon(Icons.search)),
-                      ),
+                      Row(children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _search,
+                            onChanged: (_) => setState(() {}),
+                            decoration: const InputDecoration(hintText: 'Search databases...', prefixIcon: Icon(Icons.search)),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Material(
+                          color: context.panel,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: _sort == 'name' ? context.line : context.accent)),
+                          child: InkWell(borderRadius: BorderRadius.circular(14), onTap: _sortSheet, child: SizedBox(width: 48, height: 48, child: Icon(Icons.filter_alt_outlined, color: _sort == 'name' ? null : context.accent))),
+                        ),
+                      ]),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         dense: true,
@@ -343,15 +347,15 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
                         value: _showSystem,
                         onChanged: (v) => setState(() => _showSystem = v),
                       ),
-                      Text('Databases (${list.length})', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+                      Padding(padding: const EdgeInsets.only(top: 4), child: Text('Databases (${list.length})', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
                       const SizedBox(height: 6),
                       if (list.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('No databases found'))),
                       for (final d in list)
-                        Card(
-                          elevation: 0,
-                          color: context.cardBg,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          decoration: BoxDecoration(color: context.panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: context.line)),
                           child: ListTile(
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
                             onTap: _selMode
                                 ? () => setState(() {
                                       final n = '${d['name']}';
@@ -366,8 +370,8 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
                                       if (!_sel.remove(n)) _sel.add(n);
                                     }),
                                   )
-                                : Icon(Icons.storage, color: context.accent),
-                            title: Text('${d['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                                : Container(width: 42, height: 42, decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(13)), child: Icon(Icons.storage_rounded, color: context.accent, size: 22)),
+                            title: Text('${d['name']}', style: const TextStyle(fontWeight: FontWeight.w800)),
                             subtitle: Text('${DbApi.n(d['tables']).toInt()} tables  -  ${fmtBytes(DbApi.n(d['size']))}'),
                             trailing: _selMode ? null : PopupMenuButton<String>(
                               onSelected: (v) {
@@ -436,19 +440,20 @@ class _DatabaseManagerScreenState extends State<DatabaseManagerScreen> {
         ),
       );
 
-  Widget _stat(BuildContext context, String top, String bottom) => Expanded(
-        child: Card(
-          elevation: 0,
-          color: context.cardBg,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-            child: Column(children: [
-              Text(top, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-              const SizedBox(height: 2),
-              Text(bottom, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 12)),
-            ]),
-          ),
+  Widget _stat(BuildContext context, IconData icon, String top, String bottom) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+          decoration: BoxDecoration(color: context.panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: context.line)),
+          child: Row(children: [
+            Icon(icon, color: context.accent, size: 26),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(top, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
+                Text(bottom, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 11.5)),
+              ]),
+            ),
+          ]),
         ),
       );
 }

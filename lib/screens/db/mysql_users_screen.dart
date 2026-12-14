@@ -4,6 +4,7 @@ import '../../core/api.dart';
 import '../../core/db_api.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/theme.dart';
+import '../../ui/kit.dart';
 import 'db_widgets.dart';
 import 'user_privs_screen.dart';
 
@@ -138,31 +139,53 @@ class _MysqlUsersScreenState extends State<MysqlUsersScreen> {
         await _load();
       });
 
+  PopupMenuItem<String> _mi(String v, IconData icon, String text) => PopupMenuItem(value: v, child: Row(children: [Icon(icon, size: 20, color: context.accent), const SizedBox(width: 12), Text(text)]));
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('MySQL Users'), actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)]),
-      floatingActionButton: FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.person_add_alt), label: const Text('Add User')),
+      backgroundColor: context.bg,
+      appBar: AppBar(title: const Row(children: [Icon(Icons.group_outlined, size: 24), SizedBox(width: 10), Text('MySQL Users')]), actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)]),
+      floatingActionButton: Container(
+        decoration: BoxDecoration(gradient: kBrandGradient, borderRadius: BorderRadius.circular(99), boxShadow: [BoxShadow(color: const Color(0xFF6D28D9).withAlpha(90), blurRadius: 16, offset: const Offset(0, 6))]),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(99),
+            onTap: _add,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 22, vertical: 15),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.person_add_alt, color: Colors.white), SizedBox(width: 8), Text('Add User', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16))]),
+            ),
+          ),
+        ),
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
               ? ErrorPanel(message: _error!, onRetry: _load)
               : ListView(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 100),
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(_mode == 'cpanel' ? 'Users are managed through cPanel.' : 'Users are managed with SQL.', style: TextStyle(color: context.muted)),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(16)),
+                      child: Row(children: [
+                        Icon(Icons.info_outline, color: context.accent),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(_mode == 'cpanel' ? 'Users are managed through cPanel.' : 'Users are managed with SQL.', style: const TextStyle(fontWeight: FontWeight.w600))),
+                      ]),
                     ),
+                    const SizedBox(height: 12),
                     if (_users.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('No users'))),
                     for (final u in _users)
-                      Card(
-                        elevation: 0,
-                        color: context.cardBg,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        decoration: BoxDecoration(color: context.panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: context.line)),
                         child: ListTile(
-                          leading: CircleAvatar(backgroundColor: context.soft, child: Icon(Icons.person, color: context.accent)),
-                          title: Text('${u['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                          leading: Container(width: 44, height: 44, decoration: BoxDecoration(color: context.soft, shape: BoxShape.circle), child: Icon(Icons.person, color: context.accent)),
+                          title: Text('${u['name']}', style: const TextStyle(fontWeight: FontWeight.w800)),
                           subtitle: Text('Host: ${u['host']}  -  ${(u['dbs'] as List?)?.length ?? 0} database(s)'),
                           trailing: PopupMenuButton<String>(
                             onSelected: (v) {
@@ -170,10 +193,10 @@ class _MysqlUsersScreenState extends State<MysqlUsersScreen> {
                               if (v == 'pw') _password(u);
                               if (v == 'del') _delete(u);
                             },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(value: 'privs', child: Text('Privileges...')),
-                              PopupMenuItem(value: 'pw', child: Text('Change password')),
-                              PopupMenuItem(value: 'del', child: Text('Delete')),
+                            itemBuilder: (_) => [
+                              _mi('privs', Icons.vpn_key_outlined, 'Privileges...'),
+                              _mi('pw', Icons.lock_outline, 'Change password'),
+                              _mi('del', Icons.delete_outline, 'Delete'),
                             ],
                           ),
                         ),
