@@ -116,7 +116,7 @@ class _CpanelScreenState extends State<CpanelScreen> {
                   Card(
                     elevation: 0,
                     color: context.cardBg,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: context.line)),
                     child: ListTile(
                       leading: const CircleAvatar(backgroundColor: Color(0xFF2E7D32), child: Icon(Icons.check, color: Colors.white)),
                       title: const Text('Linked to cPanel', style: TextStyle(fontWeight: FontWeight.w600)),

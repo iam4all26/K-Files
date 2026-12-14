@@ -584,7 +584,7 @@ class _StructureTabState extends State<StructureTab> with AutomaticKeepAliveClie
           Card(
             elevation: 0,
             color: context.cardBg,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: context.line)),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(

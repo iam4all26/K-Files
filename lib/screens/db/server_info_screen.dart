@@ -156,7 +156,7 @@ class _CharsetsTabState extends State<_CharsetsTab> with AutomaticKeepAliveClien
           Card(
             elevation: 0,
             color: context.cardBg,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: context.line)),
             child: ExpansionTile(
               shape: const Border(),
               collapsedShape: const Border(),
@@ -215,7 +215,7 @@ class _PrivsTabState extends State<_PrivsTab> with AutomaticKeepAliveClientMixin
         Card(
           elevation: 0,
           color: context.cardBg,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: context.line)),
           child: Padding(padding: const EdgeInsets.all(12), child: SelectableText(grants.join('\n\n'), style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11.5))),
         ),
         const SizedBox(height: 16),

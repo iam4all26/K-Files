@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/api.dart';
 import '../../core/db_api.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import 'table_screen.dart';
 
@@ -91,14 +92,7 @@ class _DbSearchScreenState extends State<DbSearchScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 46,
-            child: FilledButton.icon(
-              onPressed: _busy ? null : _go,
-              icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.search),
-              label: Text(_busy ? 'Searching every table...' : 'Search'),
-            ),
-          ),
+          GradientButton(label: _busy ? 'Searching every table...' : 'Search', icon: Icons.search, onPressed: _busy ? null : _go),
           if (_error != null) Padding(padding: const EdgeInsets.only(top: 16), child: SelectableText(_error!, style: TextStyle(color: Colors.red.shade400))),
           if (res != null) ...[
             const SizedBox(height: 16),
@@ -111,7 +105,7 @@ class _DbSearchScreenState extends State<DbSearchScreen> {
               Card(
                 elevation: 0,
                 color: context.cardBg,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: context.line)),
                 child: ListTile(
                   leading: Icon(Icons.table_chart_outlined, color: context.accent),
                   title: Text('${r['table']}', style: const TextStyle(fontWeight: FontWeight.w600)),

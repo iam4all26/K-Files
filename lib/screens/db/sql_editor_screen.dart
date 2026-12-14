@@ -9,6 +9,7 @@ import '../../core/storage.dart';
 import '../../editor/highlighter.dart';
 import '../../ui/dialogs.dart';
 import '../../ui/download_actions.dart';
+import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import 'db_widgets.dart';
 
@@ -408,7 +409,7 @@ class _SqlEditorPaneState extends State<SqlEditorPane> with AutomaticKeepAliveCl
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
           child: Row(children: [
-            Expanded(child: FilledButton.icon(onPressed: _running ? null : () => _run(), icon: _running ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.play_arrow), label: const Text('Run'))),
+            Expanded(child: GradientButton(label: 'Run', icon: Icons.play_arrow, busy: _running, onPressed: _running ? null : () => _run())),
             const SizedBox(width: 8),
             Expanded(
               child: OutlinedButton.icon(

@@ -104,7 +104,7 @@ class _ProcessListScreenState extends State<ProcessListScreen> {
                                   Card(
                                     elevation: 0,
                                     color: context.cardBg,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: context.line)),
                                     child: Padding(
                                       padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
                                       child: Row(

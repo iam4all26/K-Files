@@ -246,3 +246,27 @@ class _DashPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _DashPainter old) => old.color != color;
 }
+
+/// Floating "New ..." button with the brand gradient.
+class GradientFab extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final VoidCallback? onPressed;
+  const GradientFab({super.key, required this.label, required this.icon, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(gradient: kBrandGradient, borderRadius: BorderRadius.circular(99), boxShadow: [BoxShadow(color: const Color(0xFF6D28D9).withAlpha(90), blurRadius: 16, offset: const Offset(0, 6))]),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(99),
+            onTap: onPressed,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, color: Colors.white), const SizedBox(width: 8), Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16))]),
+            ),
+          ),
+        ),
+      );
+}

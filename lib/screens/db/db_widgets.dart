@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 
 class DataGrid extends StatelessWidget {
@@ -111,7 +112,11 @@ class DataGrid extends StatelessWidget {
     final ws = _widths();
     final selW = selected != null ? 48.0 : 0.0;
     final total = ws.fold<double>(selW, (a, b) => a + b);
-    return LayoutBuilder(builder: (ctx, box) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: context.panel, borderRadius: BorderRadius.circular(16), border: Border.all(color: context.line)),
+      child: LayoutBuilder(builder: (ctx, box) {
       final width = math.max(total, box.maxWidth);
       return SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -134,7 +139,7 @@ class DataGrid extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(horizontal: 8),
                             child: Row(children: [
                               if (keyColumns.contains(columns[c])) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.vpn_key, size: 13, color: kYellow)),
-                              Expanded(child: Text(columns[c], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
+                              Expanded(child: Text(columns[c], maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: context.accent))),
                               if (sortIndex == c) Icon(sortAsc ? Icons.arrow_upward : Icons.arrow_downward, size: 14),
                             ]),
                           ),
@@ -153,7 +158,7 @@ class DataGrid extends StatelessWidget {
                       height: 40,
                       decoration: BoxDecoration(
                         color: isEditRow ? context.soft : (isSel ? context.soft : (r.isEven ? null : context.soft2)),
-                        border: Border(bottom: BorderSide(color: Theme.of(context).dividerColor.withOpacity(0.4))),
+                        border: Border(bottom: BorderSide(color: context.line)),
                       ),
                       child: Row(
                         children: [
@@ -170,7 +175,8 @@ class DataGrid extends StatelessWidget {
           ),
         ),
       );
-    });
+    }),
+    );
   }
 }
 
@@ -187,9 +193,11 @@ class ErrorPanel extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 12),
-            FilledButton(onPressed: onRetry, child: const Text('Try again')),
+            Container(width: 64, height: 64, decoration: BoxDecoration(color: const Color(0x26EF4444), shape: BoxShape.circle), child: const Icon(Icons.error_outline, color: Color(0xFFEF4444), size: 34)),
+            const SizedBox(height: 14),
+            SelectableText(message, textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            SizedBox(width: 200, child: GradientButton(label: 'Try again', icon: Icons.refresh, onPressed: onRetry)),
           ],
         ),
       ),

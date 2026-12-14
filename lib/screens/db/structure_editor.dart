@@ -698,7 +698,7 @@ class _CreateTableScreenState extends State<CreateTableScreen> {
             Card(
               elevation: 0,
               color: context.cardBg,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: context.line)),
               child: ListTile(
                 onTap: () => _editColumn(i),
                 leading: _cols[i]['index'] == 'PRIMARY' ? const Icon(Icons.vpn_key, size: 18, color: kYellow) : const Icon(Icons.view_column_outlined, size: 20),

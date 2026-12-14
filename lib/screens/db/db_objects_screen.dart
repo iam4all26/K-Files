@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/api.dart';
 import '../../core/db_api.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import 'db_widgets.dart';
 import 'sql_editor_screen.dart';
@@ -125,19 +126,23 @@ class _DbObjectsScreenState extends State<DbObjectsScreen> {
         child: Text('$t ($n)', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
       );
 
-  Widget _row(IconData icon, String title, String sub, VoidCallback onTap) => ListTile(
-        dense: true,
-        leading: Icon(icon, color: context.accent, size: 22),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: sub.isEmpty ? null : Text(sub),
-        onTap: onTap,
+  Widget _row(IconData icon, String title, String sub, VoidCallback onTap) => Container(
+        margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        decoration: BoxDecoration(color: context.panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: context.line)),
+        child: ListTile(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          leading: Container(width: 40, height: 40, decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(12)), child: Icon(icon, color: context.accent, size: 21)),
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+          subtitle: sub.isEmpty ? null : Text(sub),
+          onTap: onTap,
+        ),
       );
 
   @override
   Widget build(BuildContext context) {
     final empty = _views.isEmpty && _routines.isEmpty && _triggers.isEmpty && _events.isEmpty;
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(onPressed: _new, icon: const Icon(Icons.add), label: const Text('New')),
+      floatingActionButton: GradientFab(onPressed: _new, icon: Icons.add, label: 'New'),
       appBar: AppBar(
         title: Text('Objects in ${widget.db}', overflow: TextOverflow.ellipsis),
         actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)],

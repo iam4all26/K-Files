@@ -5,6 +5,7 @@ import '../../core/api.dart';
 import '../../core/db_api.dart';
 import '../../core/models.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import 'db_widgets.dart';
 import 'export_screen.dart';
@@ -388,12 +389,12 @@ class _TablesScreenState extends State<TablesScreen> {
     return Scaffold(
       floatingActionButton: _selMode
           ? null
-          : FloatingActionButton.extended(
+          : GradientFab(
               onPressed: () => Navigator.push<bool>(context, MaterialPageRoute<bool>(builder: (_) => CreateTableScreen(db: widget.db))).then((c) {
                 if (c == true) _load();
               }),
-              icon: const Icon(Icons.add),
-              label: const Text('New table'),
+              icon: Icons.add,
+              label: 'New table',
             ),
       bottomNavigationBar: _selMode
           ? SafeArea(
@@ -473,11 +474,16 @@ class _TablesScreenState extends State<TablesScreen> {
                             : ListView.separated(
                                 padding: const EdgeInsets.only(bottom: 88),
                                 itemCount: list.length,
-                                separatorBuilder: (_, __) => const Divider(height: 1),
+                                separatorBuilder: (_, __) => const SizedBox(height: 0),
                                 itemBuilder: (_, i) {
                                   final t = list[i];
                                   final size = DbApi.n(t['dl']) + DbApi.n(t['il']);
-                                  return ListTile(
+                                  final isSel = _sel.contains('${t['name']}');
+                                  return Container(
+                                    margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                                    decoration: BoxDecoration(color: isSel ? context.soft : context.panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: isSel ? context.accent : context.line)),
+                                    child: ListTile(
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
                                     onTap: _selMode ? () => _toggle('${t['name']}') : () => _open('${t['name']}'),
                                     onLongPress: _selMode
                                         ? null
@@ -487,8 +493,8 @@ class _TablesScreenState extends State<TablesScreen> {
                                             }),
                                     leading: _selMode
                                         ? Checkbox(value: _sel.contains('${t['name']}'), onChanged: (_) => _toggle('${t['name']}'))
-                                        : Icon(_isView(t) ? Icons.visibility_outlined : Icons.table_chart_outlined, color: context.accent),
-                                    title: Text('${t['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                                        : Container(width: 40, height: 40, decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(12)), child: Icon(_isView(t) ? Icons.visibility_outlined : Icons.table_chart_outlined, color: context.accent, size: 21)),
+                                    title: Text('${t['name']}', style: const TextStyle(fontWeight: FontWeight.w800)),
                                     subtitle: Text('${DbApi.n(t['rows']).toInt()} rows  -  ${fmtBytes(size)}${t['engine'] != null ? '  -  ${t['engine']}' : ''}'),
                                     trailing: _selMode ? null : PopupMenuButton<String>(
                                       onSelected: (v) {
@@ -520,7 +526,7 @@ class _TablesScreenState extends State<TablesScreen> {
                                         PopupMenuItem(value: 'drop', child: Text(_isView(t) ? 'Delete view' : 'Delete table')),
                                       ],
                                     ),
-                                  );
+                                  ));
                                 },
                               ),
                       ),

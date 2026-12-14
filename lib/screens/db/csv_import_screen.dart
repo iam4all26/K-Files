@@ -8,6 +8,7 @@ import '../../core/api.dart';
 import '../../core/db_api.dart';
 import '../../core/models.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 
 /// Import a CSV (or TSV) file into an existing table.
@@ -244,7 +245,7 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
           Card(
             elevation: 0,
             color: context.cardBg,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: context.line)),
             child: ListTile(
               leading: Icon(Icons.table_view_outlined, color: context.accent),
               title: Text(_name.isEmpty ? 'No file chosen' : _name, style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -325,7 +326,7 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
                 OutlinedButton(onPressed: () => _cancelled = true, child: const Text('Cancel')),
               ])
             else
-              SizedBox(height: 48, child: FilledButton.icon(onPressed: _start, icon: const Icon(Icons.file_upload_outlined), label: const Text('Start import'))),
+              GradientButton(label: 'Start Import', icon: Icons.file_upload_outlined, onPressed: _start),
           ],
           if (_finished)
             Padding(
