@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
 import '../../core/db_api.dart';
+import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import 'db_widgets.dart';
 
@@ -112,9 +113,17 @@ class _MaskReviewScreenState extends State<MaskReviewScreen> {
     final kv = t['kv'] is Map ? Map<String, dynamic>.from(t['kv'] as Map) : null;
     final flagged = cols.where((c) => '${c['kind'] ?? ''}'.isNotEmpty).length + (kv != null ? 1 : 0);
     final chosen = (_cols[name]?.length ?? 0) + (_kv.contains(name) ? 1 : 0);
-    return ExpansionTile(
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      decoration: BoxDecoration(color: context.panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: chosen > 0 ? context.accent : context.line)),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+      shape: const Border(),
+      collapsedShape: const Border(),
+      leading: Icon(Icons.table_rows_outlined, color: context.accent),
       initiallyExpanded: flagged > 0,
-      title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+      title: Text(name, style: const TextStyle(fontWeight: FontWeight.w800)),
       subtitle: Text(flagged == 0 ? 'Nothing looks sensitive' : '$chosen hidden, $flagged flagged', style: TextStyle(color: chosen > 0 ? context.accent : context.muted, fontSize: 12)),
       children: [
         for (final c in cols)
@@ -151,13 +160,16 @@ class _MaskReviewScreenState extends State<MaskReviewScreen> {
             subtitle: Text('Settings table (${kv['k']} / ${kv['v']}). For example: ${((kv['examples'] as List?) ?? const []).join(', ')}', style: const TextStyle(fontSize: 12)),
           ),
       ],
+    ),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Hide sensitive data')),
+      backgroundColor: context.bg,
+      appBar: AppBar(title: const Row(children: [Icon(Icons.visibility_off_outlined, size: 22), SizedBox(width: 10), Text('Hide sensitive data')])),
       body: _loading
           ? const Center(
               child: Padding(
@@ -174,8 +186,8 @@ class _MaskReviewScreenState extends State<MaskReviewScreen> {
               : Column(
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                      child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         const Text('How to hide', style: TextStyle(fontWeight: FontWeight.w600)),
                         const SizedBox(height: 6),
                         Wrap(spacing: 8, children: [
@@ -194,17 +206,16 @@ class _MaskReviewScreenState extends State<MaskReviewScreen> {
                             padding: const EdgeInsets.only(top: 8),
                             child: Text('The scan stopped early to save time. Check the tables below yourself.', style: TextStyle(color: Colors.orange.shade700, fontSize: 12)),
                           ),
-                      ]),
+                      ])),
                     ),
-                    const Divider(),
                     Expanded(child: ListView(children: [for (final t in _tables) _tableTile(t)])),
                     SafeArea(
                       top: false,
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
                         child: Row(children: [
-                          Expanded(child: Text('$_count column(s) will be hidden', style: TextStyle(color: context.muted))),
-                          FilledButton(onPressed: _use, child: const Text('Use this')),
+                          Expanded(child: Text('$_count column(s) will be hidden', style: TextStyle(color: context.muted, fontWeight: FontWeight.w600))),
+                          SizedBox(width: 170, child: GradientButton(label: 'Use this', icon: Icons.check, onPressed: _use)),
                         ]),
                       ),
                     ),

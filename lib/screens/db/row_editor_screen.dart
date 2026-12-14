@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/db_api.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/kit.dart';
+import '../../ui/theme.dart';
 
 /// Inserts a new row (key0 == null) or edits an existing one.
 class RowEditorScreen extends StatefulWidget {
@@ -94,36 +96,38 @@ class _RowEditorScreenState extends State<RowEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final canSave = !(_saving || _loading || _error != null);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_isInsert ? 'Insert row' : 'Edit row'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF3B1AA8)),
-              onPressed: _saving || _loading || _error != null ? null : _save,
-              icon: const Icon(Icons.save_outlined, size: 18),
-              label: const Text('Save'),
-            ),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
+      backgroundColor: context.bg,
+      appBar: AppBar(title: Row(children: [Icon(_isInsert ? Icons.add_box_outlined : Icons.edit_outlined, size: 22), const SizedBox(width: 10), Text(_isInsert ? 'Insert row' : 'Edit row')])),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!)))
+              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Panel(child: SelectableText(_error!, textAlign: TextAlign.center))))
               : ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
                   children: [
                     for (final c in widget.columns) _field(c),
-                    if (_isInsert) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Empty fields are left out, so the column default is used.', style: TextStyle(fontSize: 12))),
-                    const SizedBox(height: 24),
+                    if (_isInsert) Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 0), child: Text('Empty fields are left out, so the column default is used.', style: TextStyle(fontSize: 12, color: context.muted))),
                   ],
                 ),
+      bottomNavigationBar: _loading || _error != null
+          ? null
+          : SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                decoration: BoxDecoration(color: context.bg, border: Border(top: BorderSide(color: context.line))),
+                child: GradientButton(label: _isInsert ? 'Insert row' : 'Save changes', icon: Icons.save_outlined, busy: _saving, onPressed: canSave ? _save : null),
+              ),
+            ),
     );
   }
+
+  Widget _pill(String t, {Color? bg, Color? fg}) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(color: bg ?? context.soft, borderRadius: BorderRadius.circular(99)),
+        child: Text(t, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: fg ?? context.accent)),
+      );
 
   Widget _field(Map<String, dynamic> c) {
     final n = '${c['name']}';
@@ -132,34 +136,38 @@ class _RowEditorScreenState extends State<RowEditorScreen> {
     final multi = c['text'] == true;
     final hint = _isInsert ? (_auto(c) ? 'auto' : (c['default'] != null ? 'default: ${c['default']}' : '')) : '';
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Expanded(
-              child: Text.rich(TextSpan(children: [
-                TextSpan(text: n, style: const TextStyle(fontWeight: FontWeight.w600)),
-                TextSpan(text: '   ${c['type']}${c['key'] == 'PRI' ? '  PRIMARY' : ''}', style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor)),
-              ])),
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Panel(
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Expanded(
+                child: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  Text(n, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                  _pill('${c['type']}'),
+                  if (c['key'] == 'PRI') _pill('PRIMARY', bg: const Color(0x40F6C101), fg: const Color(0xFF9A7500)),
+                ]),
+              ),
+              if (c['null'] == true && !bin)
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('NULL', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.muted)),
+                  Checkbox(value: isNull, onChanged: (v) => setState(() => _isNull[n] = v ?? false)),
+                ]),
+            ]),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _ctl[n],
+              enabled: !bin && !isNull,
+              minLines: multi ? 3 : 1,
+              maxLines: multi ? 10 : 1,
+              keyboardType: multi ? TextInputType.multiline : (c['num'] == true ? const TextInputType.numberWithOptions(decimal: true, signed: true) : TextInputType.text),
+              autocorrect: false,
+              decoration: InputDecoration(hintText: bin ? 'Binary data cannot be edited here' : (isNull ? 'NULL' : hint)),
             ),
-            if (c['null'] == true && !bin)
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                const Text('NULL', style: TextStyle(fontSize: 12)),
-                Checkbox(value: isNull, onChanged: (v) => setState(() => _isNull[n] = v ?? false)),
-              ]),
-          ]),
-          const SizedBox(height: 4),
-          TextField(
-            controller: _ctl[n],
-            enabled: !bin && !isNull,
-            minLines: multi ? 3 : 1,
-            maxLines: multi ? 10 : 1,
-            keyboardType: multi ? TextInputType.multiline : (c['num'] == true ? const TextInputType.numberWithOptions(decimal: true, signed: true) : TextInputType.text),
-            autocorrect: false,
-            decoration: InputDecoration(hintText: bin ? 'Binary data cannot be edited here' : (isNull ? 'NULL' : hint)),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

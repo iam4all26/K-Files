@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/db_api.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 
 /// Form to save a MySQL connection on the server. Returns true when a connection was saved.
@@ -63,13 +64,13 @@ Future<bool> showConnectionForm(BuildContext context) async {
         }
 
         return AlertDialog(
-          title: const Text('Add MySQL connection'),
+          title: const Row(children: [Icon(Icons.dns_outlined), SizedBox(width: 10), Expanded(child: Text('Add MySQL connection', style: TextStyle(fontWeight: FontWeight.w800)))]),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextField(controller: name, decoration: const InputDecoration(labelText: 'Name')),
+                TextField(controller: name, decoration: const InputDecoration(labelText: 'Name', prefixIcon: Icon(Icons.label_outline))),
                 const SizedBox(height: 10),
                 Row(children: [
                   Expanded(flex: 3, child: TextField(controller: host, autocorrect: false, decoration: const InputDecoration(labelText: 'Host'))),
@@ -77,20 +78,27 @@ Future<bool> showConnectionForm(BuildContext context) async {
                   Expanded(flex: 2, child: TextField(controller: port, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Port'))),
                 ]),
                 const SizedBox(height: 10),
-                TextField(controller: user, autocorrect: false, decoration: const InputDecoration(labelText: 'MySQL username', hintText: 'for example kainuwa_admin')),
+                TextField(controller: user, autocorrect: false, decoration: const InputDecoration(labelText: 'MySQL username', hintText: 'for example kainuwa_admin', prefixIcon: Icon(Icons.person_outline))),
                 const SizedBox(height: 10),
-                TextField(controller: pass, obscureText: true, decoration: const InputDecoration(labelText: 'Password')),
+                TextField(controller: pass, obscureText: true, decoration: const InputDecoration(labelText: 'Password', prefixIcon: Icon(Icons.lock_outline))),
                 if (status.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Text(status, style: TextStyle(color: ok ? const Color(0xFF2E7D32) : Colors.red.shade400, fontSize: 13)),
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(top: 12),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(color: ok ? const Color(0x2616A34A) : const Color(0x26EF4444), borderRadius: BorderRadius.circular(12)),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Icon(ok ? Icons.check_circle : Icons.error_outline, size: 18, color: ok ? const Color(0xFF16A34A) : Colors.red.shade400),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(status, style: TextStyle(color: ok ? const Color(0xFF15803D) : Colors.red.shade400, fontSize: 13))),
+                    ]),
                   ),
               ],
             ),
           ),
           actions: [
             TextButton(onPressed: busy ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            TextButton(onPressed: busy ? null : test, child: const Text('Test')),
+            OutlinedButton(onPressed: busy ? null : test, child: const Text('Test')),
             FilledButton(onPressed: busy ? null : save, child: const Text('Save')),
           ],
         );
@@ -106,6 +114,8 @@ Future<bool> showConnectionManager(BuildContext context) async {
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: context.panel,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setS) => SafeArea(
         child: ConstrainedBox(
@@ -113,14 +123,17 @@ Future<bool> showConnectionManager(BuildContext context) async {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const ListTile(title: Text('MySQL connections', style: TextStyle(fontWeight: FontWeight.w600))),
-              const Divider(height: 1),
+              const Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 10), child: Align(alignment: Alignment.centerLeft, child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.dns_outlined), SizedBox(width: 10), Text('MySQL connections', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18))]))),
               Flexible(
                 child: ListView(
                   shrinkWrap: true,
                   children: [
                     for (final c in DbApi.conns)
-                      ListTile(
+                      Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                        decoration: BoxDecoration(color: DbApi.conn == '${c['id']}' ? ctx.soft : ctx.panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: DbApi.conn == '${c['id']}' ? ctx.accent : ctx.line)),
+                        child: ListTile(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
                         leading: Icon(DbApi.conn == '${c['id']}' ? Icons.radio_button_checked : Icons.radio_button_off, color: ctx.accent),
                         title: Text('${c['name']}'),
                         subtitle: Text('${c['user']}@${c['host']}:${c['port']}'),
@@ -146,10 +159,14 @@ Future<bool> showConnectionManager(BuildContext context) async {
                           changed = true;
                           if (ctx.mounted) Navigator.pop(ctx);
                         },
-                      ),
-                    ListTile(
-                      leading: Icon(Icons.add, color: ctx.accent),
-                      title: const Text('Add connection'),
+                      )),
+                    Container(
+                      margin: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+                      decoration: BoxDecoration(gradient: kBrandGradient, borderRadius: BorderRadius.circular(18)),
+                      child: ListTile(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                      leading: const Icon(Icons.add, color: Colors.white),
+                      title: const Text('Add connection', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
                       onTap: () async {
                         final added = await showConnectionForm(ctx);
                         if (added) {
@@ -158,7 +175,7 @@ Future<bool> showConnectionManager(BuildContext context) async {
                           if (ctx.mounted) Navigator.pop(ctx);
                         }
                       },
-                    ),
+                    )),
                   ],
                 ),
               ),
