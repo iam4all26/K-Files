@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/domains_api.dart';
 import '../../core/workspace.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../db/db_widgets.dart';
 import 'domain_forms.dart';
@@ -137,10 +138,14 @@ class _DomainsScreenState extends State<DomainsScreen> {
       );
 
   Widget _iconBox(String type) => Container(
-        width: 42,
-        height: 42,
-        decoration: BoxDecoration(color: _typeColor[type], borderRadius: BorderRadius.circular(12)),
-        child: Icon(_typeIcon[type] ?? Icons.shuffle, color: Colors.white, size: 21),
+        width: 50,
+        height: 50,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [(_typeColor[type] ?? kPurple).withAlpha(255), (_typeColor[type] ?? kPurple).withAlpha(200)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+          borderRadius: BorderRadius.circular(15),
+          boxShadow: [BoxShadow(color: (_typeColor[type] ?? kPurple).withAlpha(70), blurRadius: 8, offset: const Offset(0, 3))],
+        ),
+        child: Icon(_typeIcon[type] ?? Icons.shuffle, color: Colors.white, size: 24),
       );
 
   // ---------- actions ----------
@@ -196,6 +201,7 @@ class _DomainsScreenState extends State<DomainsScreen> {
     final k = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
+      backgroundColor: context.panel,
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           for (final r in const [
@@ -217,6 +223,10 @@ class _DomainsScreenState extends State<DomainsScreen> {
     }
   }
 
+  List<List<(String, IconData, String, bool)>> _pairs(List<(String, IconData, String, bool)> items) => [
+        for (var i = 0; i < items.length; i += 2) items.sublist(i, i + 2 > items.length ? items.length : i + 2),
+      ];
+
   Future<void> _details(DomainEntry e) async {
     final d = _d!;
     final nRed = d.redirects.where((r) => r.domain == e.domain).length;
@@ -224,6 +234,7 @@ class _DomainsScreenState extends State<DomainsScreen> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
+      backgroundColor: context.panel,
       builder: (ctx) => SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
@@ -236,20 +247,38 @@ class _DomainsScreenState extends State<DomainsScreen> {
             _kv('Server IP', d.ip.isEmpty ? '-' : d.ip, mono: true),
             _kv('Redirects', '$nRed', last: true),
             const SizedBox(height: 12),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              FilledButton.icon(onPressed: () => Navigator.pop(ctx, 'files'), icon: const Icon(Icons.folder_open, size: 18), label: const Text('Open in File Manager')),
-              OutlinedButton.icon(onPressed: () => Navigator.pop(ctx, 'dns'), icon: const Icon(Icons.settings_ethernet, size: 18), label: const Text('DNS check')),
-              if (!e.wildcard) OutlinedButton.icon(onPressed: () => Navigator.pop(ctx, 'site'), icon: const Icon(Icons.open_in_new, size: 18), label: const Text('Open site')),
-              if (e.type == 'sub') OutlinedButton.icon(onPressed: () => Navigator.pop(ctx, 'folder'), icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('Change folder')),
-              if (!e.wildcard) OutlinedButton.icon(onPressed: () => Navigator.pop(ctx, 'redirect'), icon: const Icon(Icons.shuffle, size: 18), label: const Text('Redirects')),
-              if (e.type != 'main')
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(foregroundColor: Colors.red.shade400),
-                  onPressed: () => Navigator.pop(ctx, 'remove'),
-                  icon: const Icon(Icons.delete_outline, size: 18),
-                  label: const Text('Remove'),
-                ),
-            ]),
+            GradientButton(label: 'Open in File Manager', icon: Icons.folder_open, onPressed: () => Navigator.pop(ctx, 'files')),
+            const SizedBox(height: 10),
+            for (final row in _pairs([
+              ('dns', Icons.settings_ethernet, 'DNS check', false),
+              if (!e.wildcard) ('site', Icons.open_in_new, 'Open site', false),
+              if (e.type == 'sub') ('folder', Icons.edit_outlined, 'Change folder', false),
+              if (!e.wildcard) ('redirect', Icons.shuffle, 'Redirects', false),
+              if (e.type != 'main') ('remove', Icons.delete_outline, 'Remove', true),
+            ]))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(children: [
+                  for (var k = 0; k < 2; k++) ...[
+                    if (k == 1) const SizedBox(width: 10),
+                    Expanded(
+                      child: k < row.length
+                          ? OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size.fromHeight(48),
+                                foregroundColor: row[k].$4 ? Colors.red.shade400 : null,
+                                backgroundColor: row[k].$4 ? const Color(0x14EF4444) : null,
+                                side: BorderSide(color: row[k].$4 ? const Color(0x55EF4444) : context.line),
+                              ),
+                              onPressed: () => Navigator.pop(ctx, row[k].$1),
+                              icon: Icon(row[k].$2, size: 18),
+                              label: Text(row[k].$3),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ]),
+              ),
           ]),
         ),
       ),
@@ -285,20 +314,56 @@ class _DomainsScreenState extends State<DomainsScreen> {
   Widget _stat(double w, IconData icon, Color color, int n, String label, String sub) => SizedBox(
         width: w,
         child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: context.cardBg, border: Border.all(color: _line), borderRadius: BorderRadius.circular(14)),
+          padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
+          decoration: BoxDecoration(color: context.panel, border: Border.all(color: _line), borderRadius: BorderRadius.circular(18)),
           child: Row(children: [
-            Container(width: 42, height: 42, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(12)), child: Icon(icon, color: Colors.white, size: 20)),
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(gradient: LinearGradient(colors: [color, color.withAlpha(190)], begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(14)),
+              child: Icon(icon, color: Colors.white, size: 23),
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('$n', style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700, height: 1.1)),
+                Text('$n', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, height: 1.1)),
                 Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontWeight: FontWeight.w600, fontSize: 12)),
-                if (sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 10.5)),
               ]),
             ),
           ]),
         ),
+      );
+
+  Widget _heroCard() => Container(
+        padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: context.isDark ? const [Color(0xFF3B1F9E), Color(0xFF1C1250)] : const [Color(0xFF8B5CF6), Color(0xFF5B21D6)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [BoxShadow(color: const Color(0xFF6D28D9).withAlpha(60), blurRadius: 16, offset: const Offset(0, 6))],
+        ),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Domain Management', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 6),
+              Text('Manage your main domain, subdomains, addon domains, aliases and redirects.', style: TextStyle(color: Colors.white.withAlpha(215), fontSize: 12.5, height: 1.35)),
+            ]),
+          ),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 72,
+            height: 64,
+            child: Stack(clipBehavior: Clip.none, children: [
+              Icon(Icons.dns_rounded, size: 58, color: Colors.white.withAlpha(150)),
+              Positioned(right: 0, bottom: 0, child: Container(padding: const EdgeInsets.all(7), decoration: const BoxDecoration(gradient: kBrandGradient, shape: BoxShape.circle), child: const Icon(Icons.language, color: Colors.white, size: 20))),
+            ]),
+          ),
+        ]),
+      );
+
+  PopupMenuItem<String> _mi(String v, IconData icon, String text, {bool danger = false}) => PopupMenuItem(
+        value: v,
+        child: Row(children: [Icon(icon, size: 20, color: danger ? Colors.red.shade400 : context.accent), const SizedBox(width: 12), Text(text, style: TextStyle(color: danger ? Colors.red.shade400 : null))]),
       );
 
   Widget _domainCard(DomainEntry e) {
@@ -338,11 +403,11 @@ class _DomainsScreenState extends State<DomainsScreen> {
                 if (v == 'remove') _remove(e);
               },
               itemBuilder: (_) => [
-                const PopupMenuItem(value: 'info', child: Text('Details')),
-                if (!e.wildcard) const PopupMenuItem(value: 'site', child: Text('Open site')),
-                const PopupMenuItem(value: 'dns', child: Text('DNS check')),
-                if (e.type == 'sub') const PopupMenuItem(value: 'folder', child: Text('Change folder')),
-                if (e.type != 'main') const PopupMenuItem(value: 'remove', child: Text('Remove')),
+                _mi('info', Icons.list_alt, 'Details'),
+                if (!e.wildcard) _mi('site', Icons.open_in_new, 'Open site'),
+                _mi('dns', Icons.settings_ethernet, 'DNS check'),
+                if (e.type == 'sub') _mi('folder', Icons.folder_outlined, 'Change folder'),
+                if (e.type != 'main') _mi('remove', Icons.delete_outline, 'Remove', danger: true),
               ],
             ),
           ]),
@@ -428,20 +493,20 @@ class _DomainsScreenState extends State<DomainsScreen> {
   }
 
   Widget _linkCard() => ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(24),
         children: [
-          const SizedBox(height: 20),
-          const Icon(Icons.language, size: 56, color: Color(0xFF0EA5A4)),
-          const SizedBox(height: 12),
-          const Text('Link your cPanel account', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
+          const SizedBox(height: 24),
+          const Center(child: BrandIcon(Icons.language, size: 84)),
+          const SizedBox(height: 18),
+          const Text('Link your cPanel account', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
           Text(
             'Domains are managed by cPanel. Link it once (the same token as Cron Jobs and Database).\n\n1. In cPanel open Security, then Manage API Tokens, and create a token.\n2. Enter your username and the token.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: context.muted),
+            style: TextStyle(color: context.muted, height: 1.4),
           ),
-          const SizedBox(height: 20),
-          FilledButton.icon(onPressed: _link, icon: const Icon(Icons.link), label: const Text('Link cPanel')),
+          const SizedBox(height: 24),
+          GradientButton(label: 'Link cPanel', icon: Icons.link, onPressed: _link),
         ],
       );
 
@@ -477,9 +542,11 @@ class _DomainsScreenState extends State<DomainsScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 96),
           children: [
+            _heroCard(),
+            const SizedBox(height: 12),
             LayoutBuilder(builder: (context, cs) {
-              final w = (cs.maxWidth - 12) / 2;
-              return Wrap(spacing: 12, runSpacing: 12, children: [
+              final w = (cs.maxWidth - 10) / 2;
+              return Wrap(spacing: 10, runSpacing: 10, children: [
                 _stat(w, Icons.language, _typeColor['main']!, c['main'] ?? 0, 'Main Domain', d.main),
                 _stat(w, Icons.account_tree_outlined, _typeColor['sub']!, c['sub'] ?? 0, 'Subdomains', subs.take(3).join(', ') + (subs.length > 3 ? ' ...' : '')),
                 _stat(w, Icons.dns_outlined, _typeColor['addon']!, c['addon'] ?? 0, 'Addon Domains', 'Total addon domains'),
@@ -555,10 +622,12 @@ class _DomainsScreenState extends State<DomainsScreen> {
       );
     }
     return Scaffold(
-      floatingActionButton: linked ? FloatingActionButton.extended(onPressed: _addChooser, icon: const Icon(Icons.add), label: const Text('Add')) : null,
+      backgroundColor: context.bg,
+      floatingActionButton: linked ? GradientFab(onPressed: _addChooser, icon: Icons.add, label: 'Add') : null,
       appBar: AppBar(
-        title: const Text('Domains'),
+        title: const Row(children: [Icon(Icons.language, size: 24), SizedBox(width: 10), Text('Domains')]),
         actions: [
+          const ThemeToggleButton(color: Colors.white),
           IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: () => _load(resetDns: true)),
           if (linked)
             PopupMenuButton<String>(

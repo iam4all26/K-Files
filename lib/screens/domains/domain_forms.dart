@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/api.dart';
 import '../../core/domains_api.dart';
 import '../../ui/dialogs.dart';
+import '../../ui/kit.dart';
 import '../../ui/theme.dart';
 import '../db/structure_editor.dart' show PickField, pickOne;
 
@@ -50,7 +51,18 @@ class DnsBody extends StatelessWidget {
                 const TextSpan(text: ' if you use a wildcard subdomain.'),
               ])),
       ),
-      if (r.ns.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Nameservers: ${r.ns.join(', ')}', style: TextStyle(color: context.muted, fontSize: 12))),
+      if (r.ns.isNotEmpty)
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(top: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: context.soft2, borderRadius: BorderRadius.circular(14), border: Border.all(color: context.line)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Nameservers:', style: TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            for (final n in r.ns) Text(n, style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12)),
+          ]),
+        ),
     ]);
   }
 }
@@ -95,13 +107,23 @@ class _DnsDialogState extends State<_DnsDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('DNS check: ${widget.domain}', style: const TextStyle(fontSize: 17)),
+      title: Column(children: [
+        Container(
+          width: 64,
+          height: 64,
+          decoration: const BoxDecoration(gradient: kBrandGradient, shape: BoxShape.circle),
+          child: Icon(_r == null ? Icons.travel_explore : Icons.verified_user, color: Colors.white, size: 32),
+        ),
+        const SizedBox(height: 12),
+        Text('DNS check: ${widget.domain}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+      ]),
       content: SingleChildScrollView(
         child: _error != null
             ? SelectableText(_error!, style: TextStyle(color: Colors.red.shade400))
             : (_r == null ? const Row(children: [SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 12), Text('Checking DNS...')]) : DnsBody(r: _r!)),
       ),
-      actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+      actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+      actions: [SizedBox(width: double.infinity, child: GradientButton(label: 'Close', onPressed: () => Navigator.pop(context)))],
     );
   }
 }
@@ -191,86 +213,121 @@ class _DomainAddScreenState extends State<DomainAddScreen> {
         },
       );
 
+  static const Map<String, (String, String, IconData)> _info = {
+    'sub': ('Add Subdomain', 'Create a subdomain under an existing domain in your account.', Icons.language),
+    'wild': ('Add Wildcard', 'Catch every subdomain that does not exist yet and send it to one folder.', Icons.star_outline),
+    'addon': ('Add Addon Domain', 'Point another domain to a separate folder on your hosting.', Icons.dns_outlined),
+    'alias': ('Add Alias', 'Create another name for the same website.', Icons.link),
+  };
+
   @override
   Widget build(BuildContext context) {
     final hintStyle = TextStyle(color: context.muted, fontSize: 12);
+    final info = _info[_kind]!;
     return Scaffold(
+      backgroundColor: context.bg,
       appBar: AppBar(
         title: const Text('Add domain'),
-        actions: [
-          TextButton(
-            onPressed: _busy ? null : _create,
-            child: _busy
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                : const Text('Create', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-          ),
-        ],
+        actions: [TextButton(onPressed: _busy ? null : _create, child: const Text('Create', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)))],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Wrap(spacing: 8, runSpacing: 4, children: [
-            for (final e in const {'sub': 'Subdomain', 'wild': 'Wildcard *', 'addon': 'Addon domain', 'alias': 'Alias'}.entries)
-              ChoiceChip(
-                label: Text(e.value),
-                selected: _kind == e.key,
-                onSelected: (_) => setState(() {
-                  _kind = e.key;
-                  _dirTouched = false;
-                  _d.clear();
-                  _autoDir();
-                }),
+      body: Column(children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+            children: [
+              LayoutBuilder(builder: (context, c) {
+                final w = (c.maxWidth - 10) / 2;
+                return Wrap(spacing: 10, runSpacing: 10, children: [
+                  for (final e in const {'sub': 'Subdomain', 'wild': 'Wildcard *', 'addon': 'Addon domain', 'alias': 'Alias'}.entries)
+                    SizedBox(
+                      width: w,
+                      child: ChoiceChip(
+                        showCheckmark: true,
+                        label: SizedBox(width: double.infinity, child: Text(e.value, textAlign: TextAlign.center)),
+                        selected: _kind == e.key,
+                        onSelected: (_) => setState(() {
+                          _kind = e.key;
+                          _dirTouched = false;
+                          _d.clear();
+                          _autoDir();
+                        }),
+                      ),
+                    ),
+                ]);
+              }),
+              const SizedBox(height: 18),
+              Center(
+                child: Stack(clipBehavior: Clip.none, children: [
+                  Container(
+                    width: 96,
+                    height: 76,
+                    decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(22)),
+                    child: Icon(Icons.dns_rounded, size: 54, color: context.accent),
+                  ),
+                  Positioned(right: -10, bottom: -8, child: Container(padding: const EdgeInsets.all(9), decoration: const BoxDecoration(gradient: kBrandGradient, shape: BoxShape.circle), child: Icon(info.$3, color: Colors.white, size: 22))),
+                ]),
               ),
-          ]),
-          const SizedBox(height: 16),
-          if (_kind == 'wild')
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                'A wildcard catches every subdomain that does not exist yet (anything.site.com) and sends it to one folder. You also need a wildcard DNS record (* pointing to the server IP). Use the DNS check afterwards.',
-                style: hintStyle,
+              const SizedBox(height: 16),
+              Text(info.$1, textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 6),
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(info.$2, textAlign: TextAlign.center, style: TextStyle(color: context.muted, height: 1.35))),
+              if (_kind == 'wild')
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text('You also need a wildcard DNS record (* pointing to the server IP). Use the DNS check afterwards.', textAlign: TextAlign.center, style: hintStyle),
+                ),
+              const SizedBox(height: 18),
+              if (_kind != 'wild')
+                TextField(
+                  controller: _n,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  textCapitalization: TextCapitalization.none,
+                  onChanged: (_) => setState(_autoDir),
+                  decoration: InputDecoration(
+                    labelText: _kind == 'sub' ? 'Subdomain name' : (_kind == 'addon' ? 'New domain' : 'Alias domain'),
+                    hintText: _kind == 'sub' ? 'blog' : (_kind == 'addon' ? 'mynewsite.com' : 'mysite.net'),
+                    helperText: _kind == 'sub' ? 'Letters, numbers, hyphens.' : (_kind == 'addon' ? 'Its nameservers must already point to this hosting.' : 'Shows the same website as the domain below.'),
+                  ),
+                ),
+              if (_kind != 'addon') ...[const SizedBox(height: 14), _rootPick()],
+              if (_kind != 'alias') ...[
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _d,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onChanged: (_) => setState(() => _dirTouched = true),
+                  decoration: InputDecoration(
+                    labelText: _kind == 'addon' ? 'Folder (optional)' : 'Folder',
+                    helperMaxLines: 3,
+                    helperText: _kind == 'addon'
+                        ? 'Empty = public_html/<domain>'
+                        : (_kind == 'sub'
+                            ? 'Its own folder in your account (not inside public_html). Clear it to use ${widget.data.mainRoot}/name.'
+                            : 'Its own folder (not inside public_html). Clear it to use the main folder of that domain.'),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                decoration: BoxDecoration(color: context.panel, borderRadius: BorderRadius.circular(16), border: Border.all(color: context.line)),
+                child: Row(children: [
+                  Icon(Icons.link, color: context.accent, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(_preview.replaceAll('  ->  ', '   →   '), style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, fontWeight: FontWeight.w600))),
+                ]),
               ),
-            ),
-          if (_kind != 'wild')
-            TextField(
-              controller: _n,
-              autocorrect: false,
-              enableSuggestions: false,
-              textCapitalization: TextCapitalization.none,
-              onChanged: (_) => setState(_autoDir),
-              decoration: InputDecoration(
-                labelText: _kind == 'sub' ? 'Subdomain name' : (_kind == 'addon' ? 'New domain' : 'Alias domain'),
-                hintText: _kind == 'sub' ? 'blog' : (_kind == 'addon' ? 'mynewsite.com' : 'mysite.net'),
-                helperText: _kind == 'sub' ? 'Letters, numbers, hyphens.' : (_kind == 'addon' ? 'Its nameservers must already point to this hosting.' : 'Shows the same website as the domain below.'),
-              ),
-            ),
-          if (_kind != 'addon') ...[const SizedBox(height: 14), _rootPick()],
-          if (_kind != 'alias') ...[
-            const SizedBox(height: 14),
-            TextField(
-              controller: _d,
-              autocorrect: false,
-              enableSuggestions: false,
-              onChanged: (_) => setState(() => _dirTouched = true),
-              decoration: InputDecoration(
-                labelText: _kind == 'addon' ? 'Folder (optional)' : 'Folder',
-                helperMaxLines: 3,
-                helperText: _kind == 'addon'
-                    ? 'Empty = public_html/<domain>'
-                    : (_kind == 'sub'
-                        ? 'Its own folder in your account (not inside public_html). Clear it to use ${widget.data.mainRoot}/name.'
-                        : 'Its own folder (not inside public_html). Clear it to use the main folder of that domain.'),
-              ),
-            ),
-          ],
-          const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: context.cardBg, borderRadius: BorderRadius.circular(10)),
-            child: Text(_preview, style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13)),
+            ],
           ),
-        ],
-      ),
+        ),
+        Container(
+          padding: EdgeInsets.fromLTRB(16, 10, 16, MediaQuery.of(context).padding.bottom + 10),
+          decoration: BoxDecoration(color: context.bg, border: Border(top: BorderSide(color: context.line))),
+          child: GradientButton(label: 'Create Domain', icon: Icons.check, busy: _busy, onPressed: _create),
+        ),
+      ]),
     );
   }
 }
@@ -352,7 +409,8 @@ class _RedirectsScreenState extends State<RedirectsScreen> {
   Widget build(BuildContext context) {
     final l = _list;
     return Scaffold(
-      appBar: AppBar(title: const Text('Redirects')),
+      backgroundColor: context.bg,
+      appBar: AppBar(title: const Row(children: [Icon(Icons.shuffle, size: 22), SizedBox(width: 10), Text('Redirects')])),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -361,12 +419,11 @@ class _RedirectsScreenState extends State<RedirectsScreen> {
           if (l != null && l.isEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('No redirects yet.', style: TextStyle(color: context.muted))),
           if (l != null)
             for (final r in l)
-              Card(
-                elevation: 0,
-                color: context.cardBg,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(color: context.panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: context.line)),
                 child: ListTile(
-                  leading: const Icon(Icons.shuffle, color: Color(0xFFEC4899)),
+                  leading: Container(width: 44, height: 44, decoration: BoxDecoration(color: const Color(0x26EC4899), borderRadius: BorderRadius.circular(13)), child: const Icon(Icons.shuffle, color: Color(0xFFEC4899))),
                   title: Text('${r.domain}${r.src}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                   subtitle: Text('-> ${r.dest}\n${r.type}${r.wildcard ? '  -  wildcard' : ''}'),
                   isThreeLine: true,
@@ -393,16 +450,9 @@ class _RedirectsScreenState extends State<RedirectsScreen> {
             ChoiceChip(label: const Text('Permanent (301)'), selected: _type == 'permanent', onSelected: (_) => setState(() => _type = 'permanent')),
             ChoiceChip(label: const Text('Temporary (302)'), selected: _type == 'temp', onSelected: (_) => setState(() => _type = 'temp')),
           ]),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Also redirect everything under that path'), value: _wild, onChanged: (v) => setState(() => _wild = v)),
-          const SizedBox(height: 6),
-          SizedBox(
-            height: 46,
-            child: FilledButton.icon(
-              onPressed: _busy || _domain.isEmpty ? null : _add,
-              icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.add),
-              label: const Text('Add redirect'),
-            ),
-          ),
+          RowGroup(children: [SwitchRow(icon: Icons.subdirectory_arrow_right, title: 'Also redirect everything under that path', value: _wild, onChanged: (v) => setState(() => _wild = v))]),
+          const SizedBox(height: 14),
+          GradientButton(label: 'Add Redirect', icon: Icons.add, busy: _busy, onPressed: _busy || _domain.isEmpty ? null : _add),
         ],
       ),
     );
@@ -533,15 +583,25 @@ Future<String?> changeFolderDialog(BuildContext context, DomainEntry e) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text('Change folder: ${e.domain}', style: const TextStyle(fontSize: 17)),
+      title: Column(children: [
+        Container(width: 62, height: 62, decoration: const BoxDecoration(color: Color(0x33F6C101), shape: BoxShape.circle), child: const Icon(Icons.folder, color: Color(0xFFF6B100), size: 34)),
+        const SizedBox(height: 10),
+        const Text('Change folder', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 2),
+        Text(e.domain, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+      ]),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Now: ~/${e.root}', style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12)),
+        Text('Current: ~/${e.root}', style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12)),
         const SizedBox(height: 12),
         TextField(controller: c, autofocus: true, autocorrect: false, decoration: const InputDecoration(labelText: 'New folder', helperText: 'Relative to your home folder. It is created if missing.', helperMaxLines: 2)),
       ]),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+        Row(children: [
+          Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)), onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel'))),
+          const SizedBox(width: 12),
+          Expanded(child: GradientButton(label: 'Save', icon: Icons.check, onPressed: () => Navigator.pop(ctx, true))),
+        ]),
       ],
     ),
   );
