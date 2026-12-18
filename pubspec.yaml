@@ -1,3 +1,4 @@
+
 name: kfiles
 description: K-Files, the mobile client for the M-Files server control panel.
 publish_to: 'none'
@@ -23,6 +24,9 @@ dependencies:
   url_launcher: ^6.3.0
   kfiles_pdf:
     path: packages/kfiles_pdf
+
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
