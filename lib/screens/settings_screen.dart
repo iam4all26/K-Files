@@ -4,6 +4,7 @@ import '../core/app_lock.dart';
 import '../core/storage.dart';
 import '../main.dart';
 import '../ui/dialogs.dart';
+import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'pin_flow_screen.dart';
 
@@ -116,83 +117,107 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() {});
   }
 
+  Widget _head(IconData icon, String title) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 18, 4, 10),
+        child: Row(children: [
+          Container(width: 34, height: 34, decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(11)), child: Icon(icon, color: context.accent, size: 20)),
+          const SizedBox(width: 10),
+          Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        ]),
+      );
+
+  Widget _navRow(IconData icon, String title, String sub, VoidCallback onTap, {Widget? trailing}) => InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          child: Row(children: [
+            Icon(icon, color: context.accent, size: 22),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                if (sub.isNotEmpty) Text(sub, style: TextStyle(color: context.muted, fontSize: 11.5)),
+              ]),
+            ),
+            trailing ?? Icon(Icons.chevron_right, color: context.muted),
+          ]),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final mode = themeMode.value;
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      backgroundColor: context.bg,
+      appBar: AppBar(title: const Text('Settings'), actions: const [ThemeToggleButton(color: Colors.white)]),
       body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
         children: [
-          ListTile(
-            leading: Icon(Icons.palette_outlined, color: context.accent),
-            title: const Text('Theme'),
-            subtitle: Text(mode == ThemeMode.dark ? 'Dark' : (mode == ThemeMode.light ? 'Light' : 'System default')),
-            onTap: _pickTheme,
-          ),
-          const Divider(height: 1),
-          SwitchListTile(
-            secondary: Icon(Icons.lock_outline, color: context.accent),
-            title: const Text('App lock'),
-            subtitle: const Text('Ask for a 4-digit PIN when the app opens'),
-            value: AppLock.I.enabled,
-            onChanged: _toggleLock,
-          ),
-          if (AppLock.I.enabled) ...[
-            ListTile(
-              contentPadding: const EdgeInsets.only(left: 72, right: 16),
-              title: const Text('Change PIN'),
-              onTap: _changePin,
+          _head(Icons.palette_outlined, 'Appearance'),
+          RowGroup(children: [
+            _navRow(
+              Icons.light_mode_outlined,
+              'Theme',
+              '',
+              _pickTheme,
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(mode == ThemeMode.dark ? 'Dark' : (mode == ThemeMode.light ? 'Light' : 'System default'), style: TextStyle(color: context.muted, fontSize: 13)),
+                Icon(Icons.keyboard_arrow_down, color: context.muted),
+              ]),
             ),
-            SwitchListTile(
-              contentPadding: const EdgeInsets.only(left: 72, right: 16),
-              title: const Text('Unlock with fingerprint'),
-              subtitle: Text(_bioAvailable ? 'The PIN still works too' : 'No fingerprint is set up on this phone'),
-              value: AppLock.I.biometric,
-              onChanged: _bioAvailable ? _toggleBio : null,
+          ]),
+          _head(Icons.shield_outlined, 'Security'),
+          RowGroup(children: [
+            SwitchRow(icon: Icons.lock_outline, title: 'App lock', subtitle: 'Ask for a 4-digit PIN when the app opens', value: AppLock.I.enabled, onChanged: _toggleLock),
+            if (AppLock.I.enabled) ...[
+              _navRow(Icons.vpn_key_outlined, 'Change PIN', '', _changePin),
+              SwitchRow(
+                icon: Icons.fingerprint,
+                title: 'Unlock with fingerprint',
+                subtitle: _bioAvailable ? 'The PIN still works too' : 'No fingerprint is set up on this phone',
+                value: AppLock.I.biometric,
+                onChanged: _bioAvailable ? _toggleBio : null,
+              ),
+              _navRow(Icons.schedule, 'Lock the app', _timeoutLabel, _pickTimeout),
+              SwitchRow(
+                icon: Icons.delete_outline,
+                title: 'Ask for PIN to open Trash',
+                subtitle: 'Every time you enter the Trash. It closes when you leave or the app goes to the background.',
+                value: AppLock.I.protectTrash,
+                onChanged: (v) async {
+                  await AppLock.I.setProtectTrash(v);
+                  if (mounted) setState(() {});
+                },
+              ),
+              SwitchRow(
+                icon: Icons.folder_outlined,
+                title: 'Ask for PIN to unlock folders',
+                subtitle: 'Needed before a locked folder can be unlocked.',
+                value: AppLock.I.protectUnlock,
+                onChanged: (v) async {
+                  await AppLock.I.setProtectUnlock(v);
+                  if (mounted) setState(() {});
+                },
+              ),
+            ],
+          ]),
+          _head(Icons.download_outlined, 'Downloads'),
+          RowGroup(children: [
+            SwitchRow(
+              icon: Icons.download_for_offline_outlined,
+              title: 'Save downloads to the Downloads folder',
+              subtitle: 'Also puts a copy of every download in Downloads/KFiles on your phone, visible in any file manager. Needs Android 10 or newer and the media save add-on. Off by default.',
+              value: _public,
+              onChanged: !_loaded
+                  ? null
+                  : (v) {
+                      setState(() => _public = v);
+                      Prefs.savePublicDownload(v);
+                    },
             ),
-            ListTile(
-              contentPadding: const EdgeInsets.only(left: 72, right: 16),
-              title: const Text('Lock the app'),
-              subtitle: Text(_timeoutLabel),
-              onTap: _pickTimeout,
-            ),
-            SwitchListTile(
-              contentPadding: const EdgeInsets.only(left: 72, right: 16),
-              title: const Text('Ask for PIN to open Trash'),
-              subtitle: const Text('Every time you enter the Trash. It closes when you leave or the app goes to the background.'),
-              value: AppLock.I.protectTrash,
-              onChanged: (v) async {
-                await AppLock.I.setProtectTrash(v);
-                if (mounted) setState(() {});
-              },
-            ),
-            SwitchListTile(
-              contentPadding: const EdgeInsets.only(left: 72, right: 16),
-              title: const Text('Ask for PIN to unlock folders'),
-              subtitle: const Text('Needed before a locked folder can be unlocked.'),
-              value: AppLock.I.protectUnlock,
-              onChanged: (v) async {
-                await AppLock.I.setProtectUnlock(v);
-                if (mounted) setState(() {});
-              },
-            ),
-          ],
-          const Divider(height: 1),
-          SwitchListTile(
-            secondary: Icon(Icons.download_for_offline_outlined, color: context.accent),
-            title: const Text('Save downloads to the Downloads folder'),
-            subtitle: const Text('Also puts a copy of every download in Downloads/KFiles on your phone, visible in any file manager. Needs Android 10 or newer and the media save add-on. Off by default.'),
-            value: _public,
-            onChanged: !_loaded
-                ? null
-                : (v) {
-                    setState(() => _public = v);
-                    Prefs.savePublicDownload(v);
-                  },
-          ),
-          const Divider(height: 1),
+          ]),
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(6, 14, 6, 0),
             child: Text(
               'Without this switch, downloads stay in the app. After each download you can still open it, share it, or save it to any folder.',
               style: TextStyle(color: context.muted, fontSize: 13),

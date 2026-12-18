@@ -637,3 +637,62 @@ Future<bool> removeDomainDialog(BuildContext context, String domain) async {
   }
   return true;
 }
+
+
+/// "Add a New Domain": the list of what can be added. Pops the chosen key (sub, wild, addon, alias, redirect).
+class AddDomainChooserScreen extends StatelessWidget {
+  const AddDomainChooserScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    const items = [
+      ('sub', Icons.account_tree_outlined, 'Add Subdomain', 'blog.yourdomain.com'),
+      ('wild', Icons.star_outline, 'Add Wildcard', 'Catch all subdomains (*)'),
+      ('addon', Icons.dns_outlined, 'Add Addon Domain', 'Another domain with its own website'),
+      ('alias', Icons.link, 'Add Alias', 'Another name for the same website'),
+      ('redirect', Icons.shuffle, 'Add Redirect', 'Send visitors to another address'),
+    ];
+    return Scaffold(
+      backgroundColor: context.bg,
+      appBar: AppBar(title: const Text('Add Domain')),
+      body: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 22),
+            decoration: BoxDecoration(gradient: LinearGradient(colors: [context.soft, context.bg], begin: Alignment.topCenter, end: Alignment.bottomCenter)),
+            child: Column(children: [
+              Stack(clipBehavior: Clip.none, children: [
+                Icon(Icons.public, size: 104, color: context.accent),
+                Positioned(right: -8, bottom: -2, child: Container(padding: const EdgeInsets.all(9), decoration: const BoxDecoration(gradient: kBrandGradient, shape: BoxShape.circle), child: const Icon(Icons.add, color: Colors.white, size: 26))),
+              ]),
+              const SizedBox(height: 16),
+              const Text('Add a New Domain', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 6),
+              Text('Choose what you want to add to your hosting.', textAlign: TextAlign.center, style: TextStyle(color: context.muted)),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+            child: Column(children: [
+              for (final it in items)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(color: context.panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: context.line)),
+                  child: ListTile(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                    contentPadding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+                    leading: Container(width: 46, height: 46, decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(14)), child: Icon(it.$2, color: context.accent, size: 24)),
+                    title: Text(it.$3, style: const TextStyle(fontWeight: FontWeight.w800)),
+                    subtitle: Text(it.$4),
+                    trailing: Icon(Icons.chevron_right, color: context.muted),
+                    onTap: () => Navigator.pop(context, it.$1),
+                  ),
+                ),
+            ]),
+          ),
+        ],
+      ),
+    );
+  }
+}

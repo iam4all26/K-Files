@@ -6,6 +6,7 @@ import 'domains/domains_screen.dart';
 import '../core/api.dart';
 import '../core/storage.dart';
 import '../main.dart';
+import '../ui/kit.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'db/database_manager_screen.dart';
@@ -18,9 +19,10 @@ class ToolsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Tools')),
+      backgroundColor: context.bg,
+      appBar: AppBar(title: const Text('Tools'), actions: const [ThemeToggleButton(color: Colors.white)]),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         children: [
           LiveToolCard(
             icon: Icons.storage_outlined,
@@ -55,9 +57,10 @@ class BackupsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Backups')),
+      backgroundColor: context.bg,
+      appBar: AppBar(title: const Text('Backups'), actions: const [ThemeToggleButton(color: Colors.white)]),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         children: const [
           ComingSoonCard(icon: Icons.cloud_upload_outlined, title: 'Backups', subtitle: 'Destinations, schedule and history'),
         ],
@@ -103,47 +106,88 @@ class MoreScreen extends StatelessWidget {
     );
   }
 
+  Widget _row(BuildContext context, IconData icon, String title, String sub, VoidCallback onTap, {Color? color, Widget? subWidget}) {
+    final c = color ?? context.accent;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(color: context.panel, borderRadius: BorderRadius.circular(20), border: Border.all(color: context.line)),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+            child: Row(children: [
+              Container(width: 46, height: 46, decoration: BoxDecoration(color: c.withAlpha(32), borderRadius: BorderRadius.circular(14)), child: Icon(icon, color: c, size: 24)),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: color)),
+                  if (subWidget != null) subWidget else if (sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 12.5)),
+                ]),
+              ),
+              Icon(Icons.chevron_right, color: context.muted),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('More')),
+      backgroundColor: context.bg,
+      appBar: AppBar(title: const Text('More'), actions: const [ThemeToggleButton(color: Colors.white)]),
       body: ListView(
+        padding: const EdgeInsets.all(14),
         children: [
-          ListTile(
-            leading: const Icon(Icons.dns_outlined, color: kPurple),
-            title: const Text('Server'),
-            subtitle: Text(ApiClient.I.base),
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: Icon(Icons.palette_outlined, color: context.accent),
-            title: const Text('Theme'),
-            subtitle: ValueListenableBuilder<ThemeMode>(
-              valueListenable: themeMode,
-              builder: (_, m, __) => Text(m == ThemeMode.dark ? 'Dark' : (m == ThemeMode.light ? 'Light' : 'System default')),
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(colors: context.isDark ? const [Color(0xFF3B1F9E), Color(0xFF1C1250)] : const [Color(0xFFEDE7FF), Color(0xFFF7F4FF)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: context.line),
             ),
-            onTap: () => _pickTheme(context),
+            child: Row(children: [
+              const BrandIcon(Icons.layers_rounded, size: 62),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    const Flexible(child: Text('Kainuwa Panel', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
+                    const SizedBox(width: 8),
+                    Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2), decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(99)), child: Text('v1.0.0', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: context.accent))),
+                  ]),
+                  const SizedBox(height: 2),
+                  Text('Hosting Management App', style: TextStyle(color: context.muted, fontSize: 13)),
+                ]),
+              ),
+            ]),
           ),
-          const Divider(height: 1),
-          ListTile(
-            leading: Icon(Icons.settings_outlined, color: context.accent),
-            title: const Text('Settings'),
-            subtitle: const Text('Downloads, theme'),
-            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
+          _row(context, Icons.dns_outlined, 'Server', ApiClient.I.base, () {}),
+          _row(
+            context,
+            Icons.palette_outlined,
+            'Theme',
+            '',
+            () => _pickTheme(context),
+            subWidget: ValueListenableBuilder<ThemeMode>(
+              valueListenable: themeMode,
+              builder: (_, m, __) => Text(m == ThemeMode.dark ? 'Dark' : (m == ThemeMode.light ? 'Light' : 'System default'), style: TextStyle(color: context.muted, fontSize: 12.5)),
+            ),
           ),
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.logout, color: kPurple),
-            title: const Text('Sign out'),
-            onTap: () => _logout(context),
+          _row(context, Icons.settings_outlined, 'Settings', 'Downloads, security, and more', () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const SettingsScreen()))),
+          _row(
+            context,
+            Icons.info_outline,
+            'About K-Files',
+            'App info, version and credits',
+            () => showAboutDialog(context: context, applicationName: 'K-Files', applicationVersion: '1.0.0', applicationLegalese: 'Mobile client for the M-Files server control panel.'),
           ),
-          const Divider(height: 1),
-          AboutListTile(
-            icon: Icon(Icons.info_outline, color: context.accent),
-            applicationName: 'K-Files',
-            applicationVersion: '1.0.0',
-            applicationLegalese: 'Mobile client for the M-Files server control panel.',
-          ),
+          _row(context, Icons.logout, 'Sign out', '', () => _logout(context), color: const Color(0xFFE11D48)),
         ],
       ),
     );

@@ -1254,24 +1254,32 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
 
   // ------------------------------------------------------------- build
 
+  PopupMenuItem<String> _mi(String v, IconData icon, String text) => PopupMenuItem(
+        value: v,
+        child: Row(children: [Icon(icon, size: 21, color: context.accent), const SizedBox(width: 14), Text(text)]),
+      );
+
   AppBar _appBar() {
     final trash = isTrashPath(cwd);
     if (_sel.isNotEmpty) {
       final items = _selected;
       return AppBar(
-        leading: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _sel.clear())),
-        title: Text('${_sel.length} selected'),
+        leadingWidth: 48,
+        titleSpacing: 0,
+        leading: IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.close), onPressed: () => setState(() => _sel.clear())),
+        title: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('${_sel.length} selected', style: const TextStyle(fontWeight: FontWeight.w800))),
         actions: [
           if (!trash) ...[
-            IconButton(tooltip: 'Copy', icon: const Icon(Icons.copy), onPressed: () => _setClip('copy', items)),
-            IconButton(tooltip: 'Cut', icon: const Icon(Icons.content_cut), onPressed: () => _setClip('move', items)),
-            IconButton(tooltip: 'Download', icon: const Icon(Icons.download), onPressed: () => _download(items)),
-            IconButton(tooltip: 'Move to trash', icon: const Icon(Icons.delete_outline), onPressed: () => _trashItems(items)),
+            IconButton(visualDensity: VisualDensity.compact, tooltip: 'Copy', icon: const Icon(Icons.copy), onPressed: () => _setClip('copy', items)),
+            IconButton(visualDensity: VisualDensity.compact, tooltip: 'Cut', icon: const Icon(Icons.content_cut), onPressed: () => _setClip('move', items)),
+            IconButton(visualDensity: VisualDensity.compact, tooltip: 'Download', icon: const Icon(Icons.download), onPressed: () => _download(items)),
+            IconButton(visualDensity: VisualDensity.compact, tooltip: 'Move to trash', icon: const Icon(Icons.delete_outline), onPressed: () => _trashItems(items)),
           ] else ...[
-            IconButton(tooltip: 'Restore', icon: const Icon(Icons.restore), onPressed: () => _restore(items)),
-            IconButton(tooltip: 'Delete forever', icon: const Icon(Icons.delete_forever), onPressed: () => _deleteForever(items)),
+            IconButton(visualDensity: VisualDensity.compact, tooltip: 'Restore', icon: const Icon(Icons.restore), onPressed: () => _restore(items)),
+            IconButton(visualDensity: VisualDensity.compact, tooltip: 'Delete forever', icon: const Icon(Icons.delete_forever), onPressed: () => _deleteForever(items)),
           ],
           PopupMenuButton<String>(
+            padding: EdgeInsets.zero,
             onSelected: (v) {
               switch (v) {
                 case 'all':
@@ -1307,16 +1315,16 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
               }
             },
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'all', child: Text('Select all')),
-              if (!trash) const PopupMenuItem(value: 'zip', child: Text('Compress to zip')),
-              if (!trash && items.length == 1 && items.first.extractable) const PopupMenuItem(value: 'extract', child: Text('Extract')),
-              if (!trash && items.length == 1) const PopupMenuItem(value: 'rename', child: Text('Rename')),
-              if (!trash) const PopupMenuItem(value: 'copyto', child: Text('Copy to...')),
-              if (!trash) const PopupMenuItem(value: 'moveto', child: Text('Move to...')),
-              if (!trash && items.length == 1) const PopupMenuItem(value: 'dup', child: Text('Duplicate')),
-              const PopupMenuItem(value: 'path', child: Text('Copy path')),
-              if (!trash) const PopupMenuItem(value: 'perm', child: Text('Permissions')),
-              const PopupMenuItem(value: 'info', child: Text('Properties')),
+              _mi('all', Icons.select_all, 'Select all'),
+              if (!trash) _mi('zip', Icons.folder_zip_outlined, 'Compress to zip'),
+              if (!trash && items.length == 1 && items.first.extractable) _mi('extract', Icons.unarchive_outlined, 'Extract'),
+              if (!trash && items.length == 1) _mi('rename', Icons.drive_file_rename_outline, 'Rename'),
+              if (!trash) _mi('copyto', Icons.copy_outlined, 'Copy to...'),
+              if (!trash) _mi('moveto', Icons.drive_file_move_outline, 'Move to...'),
+              if (!trash && items.length == 1) _mi('dup', Icons.control_point_duplicate, 'Duplicate'),
+              _mi('path', Icons.link, 'Copy path'),
+              if (!trash) _mi('perm', Icons.shield_outlined, 'Permissions'),
+              _mi('info', Icons.info_outline, 'Properties'),
             ],
           ),
         ],

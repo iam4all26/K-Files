@@ -87,19 +87,14 @@ class ComingSoonCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      elevation: 0,
-      color: context.cardBg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: ListTile(
-        leading: CircleAvatar(backgroundColor: context.soft, child: Icon(icon, color: context.accent)),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(subtitle),
-        trailing: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(color: kYellow.withOpacity(0.25), borderRadius: BorderRadius.circular(20)),
-          child: const Text('Coming soon', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-        ),
+    return _ToolRow(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
+      trailing: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(color: kYellow.withAlpha(70), borderRadius: BorderRadius.circular(99)),
+        child: const Text('Coming soon', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
       ),
     );
   }
@@ -114,16 +109,51 @@ class LiveToolCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      elevation: 0,
-      color: context.cardBg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: ListTile(
-        onTap: onTap,
-        leading: CircleAvatar(backgroundColor: context.soft, child: Icon(icon, color: context.accent)),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(subtitle),
-        trailing: const Icon(Icons.chevron_right),
+    return _ToolRow(icon: icon, title: title, subtitle: subtitle, onTap: onTap, trailing: Icon(Icons.chevron_right, color: context.muted));
+  }
+}
+
+/// One rounded row: icon tile, title, small text and something on the right.
+class _ToolRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+  final Widget trailing;
+  const _ToolRow({required this.icon, required this.title, required this.subtitle, this.onTap, required this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: context.panel,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: context.line),
+        boxShadow: [BoxShadow(color: const Color(0xFF6D28D9).withAlpha(context.isDark ? 0 : 16), blurRadius: 12, offset: const Offset(0, 4))],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+            child: Row(children: [
+              Container(width: 50, height: 50, decoration: BoxDecoration(color: context.soft, borderRadius: BorderRadius.circular(15)), child: Icon(icon, color: context.accent, size: 26)),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                  const SizedBox(height: 2),
+                  Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.muted, fontSize: 12.5)),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              trailing,
+            ]),
+          ),
+        ),
       ),
     );
   }

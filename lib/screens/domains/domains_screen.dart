@@ -198,23 +198,7 @@ class _DomainsScreenState extends State<DomainsScreen> {
   }
 
   Future<void> _addChooser() async {
-    final k = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      backgroundColor: context.panel,
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final r in const [
-            ('sub', Icons.account_tree_outlined, 'Add subdomain', 'blog.yoursite.com with its own folder'),
-            ('wild', Icons.star_outline, 'Add wildcard *', 'Catch every subdomain that does not exist yet'),
-            ('addon', Icons.dns_outlined, 'Add addon domain', 'Another domain with its own website'),
-            ('alias', Icons.link, 'Add alias', 'Another name for the same website'),
-            ('redirect', Icons.shuffle, 'Add redirect', 'Send visitors from one address to another'),
-          ])
-            ListTile(leading: Icon(r.$2, color: context.accent), title: Text(r.$3), subtitle: Text(r.$4), onTap: () => Navigator.pop(ctx, r.$1)),
-        ]),
-      ),
-    );
+    final k = await Navigator.push<String>(context, MaterialPageRoute<String>(builder: (_) => const AddDomainChooserScreen()));
     if (k == null || !mounted) return;
     if (k == 'redirect') {
       _redirects();
@@ -332,33 +316,6 @@ class _DomainsScreenState extends State<DomainsScreen> {
             ),
           ]),
         ),
-      );
-
-  Widget _heroCard() => Container(
-        padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(colors: context.isDark ? const [Color(0xFF3B1F9E), Color(0xFF1C1250)] : const [Color(0xFF8B5CF6), Color(0xFF5B21D6)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [BoxShadow(color: const Color(0xFF6D28D9).withAlpha(60), blurRadius: 16, offset: const Offset(0, 6))],
-        ),
-        child: Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Domain Management', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 6),
-              Text('Manage your main domain, subdomains, addon domains, aliases and redirects.', style: TextStyle(color: Colors.white.withAlpha(215), fontSize: 12.5, height: 1.35)),
-            ]),
-          ),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 72,
-            height: 64,
-            child: Stack(clipBehavior: Clip.none, children: [
-              Icon(Icons.dns_rounded, size: 58, color: Colors.white.withAlpha(150)),
-              Positioned(right: 0, bottom: 0, child: Container(padding: const EdgeInsets.all(7), decoration: const BoxDecoration(gradient: kBrandGradient, shape: BoxShape.circle), child: const Icon(Icons.language, color: Colors.white, size: 20))),
-            ]),
-          ),
-        ]),
       );
 
   PopupMenuItem<String> _mi(String v, IconData icon, String text, {bool danger = false}) => PopupMenuItem(
@@ -542,8 +499,6 @@ class _DomainsScreenState extends State<DomainsScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 96),
           children: [
-            _heroCard(),
-            const SizedBox(height: 12),
             LayoutBuilder(builder: (context, cs) {
               final w = (cs.maxWidth - 10) / 2;
               return Wrap(spacing: 10, runSpacing: 10, children: [
