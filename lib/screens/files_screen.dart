@@ -972,6 +972,9 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
                 ListTile(leading: const Icon(Icons.create_new_folder_outlined), title: const Text('Extract to a new folder'), onTap: () => Navigator.pop(ctx, 'folder')),
                 ListTile(leading: const Icon(Icons.drive_file_move_outline), title: const Text('Extract to...'), onTap: () => Navigator.pop(ctx, 'path')),
                 ListTile(leading: const Icon(Icons.download), title: const Text('Download archive'), onTap: () => Navigator.pop(ctx, 'download')),
+                const Divider(height: 1),
+                ListTile(leading: Icon(Icons.delete_outline, color: Colors.red.shade400), title: Text('Delete (move to trash)', style: TextStyle(color: Colors.red.shade400)), onTap: () => Navigator.pop(ctx, 'trash')),
+                ListTile(leading: Icon(Icons.delete_forever_outlined, color: Colors.red.shade400), title: Text('Delete permanently', style: TextStyle(color: Colors.red.shade400)), onTap: () => Navigator.pop(ctx, 'forever')),
               ],
             ),
           ),
@@ -983,6 +986,14 @@ class FilesScreenState extends State<FilesScreen> with AutomaticKeepAliveClientM
         }
         if (choice == 'download') {
           await _download([e]);
+          return;
+        }
+        if (choice == 'trash') {
+          await _trashItems([e]);
+          return;
+        }
+        if (choice == 'forever') {
+          await _deleteForever([e]);
           return;
         }
         var dest = '';
