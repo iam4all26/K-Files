@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/workspace.dart';
 import 'cron/cron_screen.dart';
+import 'git/git_screen.dart';
 import 'domains/domains_screen.dart';
 import '../core/api.dart';
 import '../core/storage.dart';
@@ -42,7 +43,12 @@ class ToolsScreen extends StatelessWidget {
             subtitle: 'Domains, subdomains, aliases and redirects',
             onTap: () => Workspace.I.open<void>(context, key: 'tool:domains', title: 'Domains', icon: Icons.language, builder: (_) => const DomainsScreen()),
           ),
-          const ComingSoonCard(icon: Icons.merge_type, title: 'Git', subtitle: 'M-Git'),
+          LiveToolCard(
+            icon: Icons.merge_type,
+            title: 'Git',
+            subtitle: 'GitHub repositories, files, commits and branches',
+            onTap: () => Workspace.I.open<void>(context, key: 'tool:git', title: 'Git', icon: Icons.merge_type, builder: (_) => const GitScreen()),
+          ),
           const ComingSoonCard(icon: Icons.restore_page_outlined, title: 'Restore', subtitle: 'M-Restore'),
           const ComingSoonCard(icon: Icons.fact_check_outlined, title: 'System Check', subtitle: 'Server health'),
         ],
