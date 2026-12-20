@@ -7,6 +7,7 @@ import '../../ui/theme.dart';
 import '../db/db_widgets.dart';
 import 'git_screen.dart';
 import 'git_views.dart';
+import 'git_views2.dart';
 
 /// One repository: files, commits, branches, pull requests, Actions and deploy.
 class RepoScreen extends StatefulWidget {

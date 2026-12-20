@@ -595,23 +595,6 @@ class _Soon extends StatelessWidget {
       );
 }
 
-class PrsTab extends StatelessWidget {
-  final String repo, branch, base;
-  final bool canPush;
-  const PrsTab({super.key, required this.repo, required this.branch, required this.base, required this.canPush});
-
-  @override
-  Widget build(BuildContext context) => const _Soon(Icons.merge_type, 'Pull requests');
-}
-
-class ActionsTab extends StatelessWidget {
-  final String repo, branch;
-  const ActionsTab({super.key, required this.repo, required this.branch});
-
-  @override
-  Widget build(BuildContext context) => const _Soon(Icons.play_circle_outline, 'GitHub Actions');
-}
-
 class DeployTab extends StatelessWidget {
   final String repo, branch;
   const DeployTab({super.key, required this.repo, required this.branch});
